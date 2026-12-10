@@ -127,6 +127,7 @@ export type ChangeListener = (change: ModelChange) => void;
  */
 export class Workspace {
   private readonly loaded = new Map<string, Loaded>();
+  private readonly loading = new Map<string, Promise<Loaded>>();
   private queue: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<ChangeListener>();
   private commentStore: Comments | undefined;
@@ -199,9 +200,19 @@ export class Workspace {
    * If the snapshot changed outside Cartograph (git pull, hand edit), the difference
    * is appended to the log as ops by "external", so replay(log) == snapshot always holds.
    */
-  async load(name: string): Promise<Loaded> {
+  load(name: string): Promise<Loaded> {
     const cached = this.loaded.get(name);
-    if (cached) return cached;
+    if (cached) return Promise.resolve(cached);
+    // Concurrent first requests share one load: two would both quarantine a broken log and race on it.
+    let pending = this.loading.get(name);
+    if (!pending) {
+      pending = this.loadNow(name).finally(() => this.loading.delete(name));
+      this.loading.set(name, pending);
+    }
+    return pending;
+  }
+
+  private async loadNow(name: string): Promise<Loaded> {
     if (!isValidId(name)) throw new OpError(`invalid model name "${name}"`);
     const snapPath = this.snapshotPath(name);
     const snapshot = existsSync(snapPath) ? parseModel(await readFile(snapPath, "utf8")) : emptyModel(name);
@@ -215,7 +226,10 @@ export class Workspace {
         replay(name, log);
       } catch (e) {
         if (!(e instanceof ParseError) && !(e instanceof OpError)) throw e;
-        await rename(lp, `${lp}.broken-${Date.now()}`);
+        // another process may have moved it first
+        await rename(lp, `${lp}.broken-${Date.now()}`).catch((err: NodeJS.ErrnoException) => {
+          if (err.code !== "ENOENT") throw err;
+        });
         log = [];
       }
     }
@@ -352,10 +366,13 @@ export class Workspace {
       try {
         const log = parseLog(await readFile(lp, "utf8"));
         const fromLog = replay(name, log);
-        const extendsOurs = log.length > cur.log.length && cur.log.every((e, i) => log[i]?.opId === e.opId);
-        if (extendsOurs && diffModels(fromLog, snapshot).length === 0) {
+        if (diffModels(fromLog, snapshot).length === 0) {
+          // The log on disk explains the snapshot: adopt it, even when our copy had drifted from it.
+          // Appending our own "external" ops here would fork the shared history.
+          let common = 0;
+          while (common < cur.log.length && log[common]?.opId === cur.log[common]!.opId) common++;
           this.loaded.set(name, { model: fromLog, log });
-          const change = { model: name, version: fromLog.version, envelopes: log.slice(cur.log.length) };
+          const change = { model: name, version: fromLog.version, envelopes: log.slice(common) };
           this.emit(change);
           return change;
         }

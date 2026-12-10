@@ -167,6 +167,37 @@ describe("workspace", () => {
     expect(log.at(-1)).toMatchObject({ seq: 5, author: "external", op: { op: "set", id: "a", key: "size", value: 4 } });
   });
 
+  it("loads once when the first requests arrive together, even over a broken log", async () => {
+    const root = tmpRoot();
+    const ws = await open(root);
+    await ws.commit("m", seed, "t");
+    const lp = join(root, ".cartograph/m.ops.jsonl");
+    writeFileSync(lp, readFileSync(lp, "utf8") + readFileSync(lp, "utf8")); // duplicate seqs: replay refuses it
+    const fresh = await open(root);
+    const models = await Promise.all([fresh.model("m"), fresh.model("m"), fresh.log("m")]);
+    expect(models[0]).toBe(models[1]);
+    expect(readdirSync(join(root, ".cartograph")).filter((f) => f.includes(".broken-"))).toHaveLength(1);
+  });
+
+  it("adopts the log on disk when it explains the snapshot, instead of forking the history", async () => {
+    const root = tmpRoot();
+    const a = await open(root);
+    const b = await open(root);
+    await a.commit("m", seed, "a");
+    await b.model("m"); // b loads v4
+    await a.commit("m", [{ op: "set", id: "a", key: "size", value: 5 }], "a");
+    await b.refresh("m");
+    await a.commit("m", [{ op: "set", id: "a", key: "size", value: 6 }], "a");
+    // b's history has drifted from the disk (an old process, a lost race): it must still adopt the disk, not append "external"
+    const mine = (b as unknown as { loaded: Map<string, { log: { opId: string }[] }> }).loaded.get("m")!.log;
+    mine[3] = { ...mine[3]!, opId: "forked" };
+    const change = await b.refresh("m");
+    expect(change?.version).toBe(6);
+    const log = await b.log("m");
+    expect(log.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(log.some((e) => e.author === "external")).toBe(false);
+  });
+
   it("keeps presence out of the model: highlight goes to the live channel only", async () => {
     const root = tmpRoot();
     const events: unknown[] = [];
