@@ -12,13 +12,18 @@ import {
   type NodeProps,
   Position,
   ReactFlow,
+  ViewportPortal,
   useReactFlow,
 } from "@xyflow/react";
 import { type CSSProperties, memo, useEffect, useMemo, useRef, useState } from "react";
-import type { BadgeView, ElementView, FindingView, KindInfo, ModelView, Severity } from "../src/protocol.ts";
+import type { BadgeView, ElementView, FindingView, KindInfo, ModelView, PeerState, Severity } from "../src/protocol.ts";
+import { CommentIcon, CursorLayer, LaserLayer } from "./collab.tsx";
 import { type Layout, NODE_H, NODE_W, type Point, badgesOf } from "./layout.ts";
 
 export type Selection = { type: "element" | "edge" | "group"; id: string } | null;
+
+/** Someone else selecting (or editing) a box. */
+export type Mark = { readonly name: string; readonly color: string; readonly editing?: boolean; readonly agent?: boolean };
 
 type ElementData = {
   el: ElementView;
@@ -26,8 +31,33 @@ type ElementData = {
   findings: readonly FindingView[];
   badges: readonly BadgeView[];
   ghost: boolean;
+  marks: readonly Mark[];
+  /** Open comment threads pinned here. */
+  pins: number;
 };
-type GroupData = { name: string; id: string; count: number; depth: number; ghost: boolean; worst?: Severity };
+type GroupData = { name: string; id: string; count: number; depth: number; ghost: boolean; worst?: Severity; marks: readonly Mark[]; pins: number };
+
+/** Who else has this selected: a ring in their colour and their name on a tab. */
+const Marks = ({ marks }: { marks: readonly Mark[] }) =>
+  marks.length === 0 ? null : (
+    <span className="cg-marks">
+      {marks.slice(0, 3).map((m, i) => (
+        <span key={i} className={`cg-mark${m.agent ? " is-agent" : ""}`} style={{ "--peer": m.color } as CSSProperties}>
+          {m.name}
+          {m.editing ? " ✎" : ""}
+        </span>
+      ))}
+      {marks.length > 3 && <span className="cg-mark">+{marks.length - 3}</span>}
+    </span>
+  );
+
+const Pin = ({ n }: { n: number }) =>
+  n === 0 ? null : (
+    <span className="cg-pin" title={`${n} open comment${n === 1 ? "" : "s"}`}>
+      <CommentIcon />
+      {n}
+    </span>
+  );
 type FlowEdgeData = { points: readonly Point[]; label: string; labelAt?: Point; badges: readonly BadgeView[]; dashed: boolean; ghost: boolean; dim: boolean };
 
 /** Overlay badges: what protects a route or a box, and what is missing. */
@@ -62,15 +92,19 @@ const summary = (el: ElementView): string =>
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const ElementBox = memo(({ data }: NodeProps<ElementNode>) => {
-  const { el, kind, findings, badges } = data;
+  const { el, kind, findings, badges, marks, pins } = data;
   const sev = worst(findings);
   const style = {
     "--k-stroke": kind?.stroke ?? "var(--border-strong)",
     "--k-fill": kind?.fill ?? "var(--surface-raised)",
+    ...(marks.length ? { "--peer": marks[0]!.color } : {}),
   } as CSSProperties;
   const tally = findings.length === 1 ? findings[0]!.message : `${findings.length} findings: ${findings.map((f) => f.message).join("; ")}`;
   return (
-    <div className={`box shape-${kind?.shape ?? "rectangle"}${sev ? ` has-${sev}` : ""}`} style={style}>
+    <>
+    <Marks marks={marks} />
+    <Pin n={pins} />
+    <div className={`box shape-${kind?.shape ?? "rectangle"}${sev ? ` has-${sev}` : ""}${marks.length ? " is-marked" : ""}`} style={style}>
       <Handle type="target" position={Position.Left} isConnectable={false} />
       <div className="box__kind">{sentence(kind?.label ?? el.kind)}</div>
       <div className="box__name">{el.name}</div>
@@ -85,13 +119,16 @@ const ElementBox = memo(({ data }: NodeProps<ElementNode>) => {
       <Badges badges={badges} className="box__badges" />
       <Handle type="source" position={Position.Right} isConnectable={false} />
     </div>
+    </>
   );
 });
 
 const GroupBox = memo(({ data }: NodeProps<GroupNode>) => (
-  <div className={`grp depth-${Math.min(data.depth, 2)}`}>
+  <div className={`grp depth-${Math.min(data.depth, 2)}${data.marks.length ? " is-marked" : ""}`} style={data.marks.length ? ({ "--peer": data.marks[0]!.color } as CSSProperties) : undefined}>
+    <Marks marks={data.marks} />
     <div className="grp__head">
       <span className="grp__name">{data.name}</span>
+      <Pin n={data.pins} />
       <span className="grp__meta">
         {data.count} {data.count === 1 ? "element" : "elements"}
       </span>
@@ -160,9 +197,48 @@ export interface CanvasProps {
   readonly theme: "light" | "dark";
   /** Ids an overlay puts in the spotlight (a flow): the rest steps back while nothing is selected. */
   readonly spotlight?: ReadonlySet<string>;
+  /** Others' selections, by id. */
+  readonly marks: ReadonlyMap<string, readonly Mark[]>;
+  /** Open comment threads, by the id they are pinned to. */
+  readonly pins: ReadonlyMap<string, number>;
+  /** Agent cursors held on a box while the page replays their last change. */
+  readonly override: Readonly<Record<string, string>>;
+  readonly ghosts: Readonly<Record<string, PeerState>>;
+  /** The laser is on: moving the pointer draws a fading trail everyone sees. */
+  readonly laser: boolean;
+  /** This tab's pointer in model coordinates, or null when it left the map. */
+  readonly onPointer: (p: { x: number; y: number } | null) => void;
+  readonly onLaser: (p: { x: number; y: number }) => void;
+  /** The centre of the viewport in model coordinates, and the zoom, after every move. */
+  readonly onView: (v: { x: number; y: number; zoom: number }) => void;
+  /** The user panned or zoomed themselves: following stops. */
+  readonly onUserMove: () => void;
+  /** Someone's view to mirror, while following them. */
+  readonly follow?: { x: number; y: number; zoom: number };
 }
 
-export const Canvas = ({ model, layout, selection, onSelect, onScope, flashing, pointed, fitRequest, theme, spotlight }: CanvasProps) => {
+export const Canvas = ({
+  model,
+  layout,
+  selection,
+  onSelect,
+  onScope,
+  flashing,
+  pointed,
+  fitRequest,
+  theme,
+  spotlight,
+  marks,
+  pins,
+  override,
+  ghosts,
+  laser,
+  onPointer,
+  onLaser,
+  onView,
+  onUserMove,
+  follow,
+}: CanvasProps) => {
   const findingsBy = useMemo(() => {
     const m = new Map<string, FindingView[]>();
     for (const f of model.findings) {
@@ -202,7 +278,7 @@ export const Canvas = ({ model, layout, selection, onSelect, onScope, flashing, 
         ...(g.parent ? { parentId: `g:${g.parent}` } : {}),
         width: g.w,
         height: g.h,
-        data: { id: g.id, name: g.name, depth: g.depth, ghost: g.ghost, count: model.elements.filter((e) => e.group === g.id).length },
+        data: { id: g.id, name: g.name, depth: g.depth, ghost: g.ghost, count: model.elements.filter((e) => e.group === g.id).length, marks: marks.get(g.id) ?? [], pins: pins.get(g.id) ?? 0 },
         selectable: true,
         draggable: false,
         className: [g.ghost ? "ghost" : "", selection?.type === "group" && selection.id === g.id ? "is-selected" : "", pointed.has(g.id) ? "pointed" : ""].join(" "),
@@ -217,7 +293,15 @@ export const Canvas = ({ model, layout, selection, onSelect, onScope, flashing, 
         ...(p.parent ? { parentId: `g:${p.parent}` } : {}),
         width: NODE_W,
         height: NODE_H,
-        data: { el: p.el, ...(model.kinds[p.el.kind] ? { kind: model.kinds[p.el.kind]! } : {}), findings: findingsBy.get(p.el.id) ?? [], badges: badgesOf(model, p.el.id), ghost: p.ghost },
+        data: {
+          el: p.el,
+          ...(model.kinds[p.el.kind] ? { kind: model.kinds[p.el.kind]! } : {}),
+          findings: findingsBy.get(p.el.id) ?? [],
+          badges: badgesOf(model, p.el.id),
+          ghost: p.ghost,
+          marks: marks.get(p.el.id) ?? [],
+          pins: pins.get(p.el.id) ?? 0,
+        },
         draggable: false,
         selected: selection?.type === "element" && selection.id === p.el.id,
         className: [p.ghost ? "ghost" : "", dim ? "dim" : "", flashing.has(p.el.id) ? "flash" : "", pointed.has(p.el.id) ? "pointed" : ""].join(" "),
@@ -225,7 +309,7 @@ export const Canvas = ({ model, layout, selection, onSelect, onScope, flashing, 
       };
     });
     return [...groups, ...els];
-  }, [layout, model, findingsBy, selection, focus, flashing, pointed]);
+  }, [layout, model, findingsBy, selection, focus, flashing, pointed, marks, pins]);
 
   const edges = useMemo<FlowEdge[]>(
     () =>
@@ -291,7 +375,33 @@ export const Canvas = ({ model, layout, selection, onSelect, onScope, flashing, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, fitRequest.n]);
 
+  // follow mode: mirror their centre and zoom; our own moves report back as our view
+  useEffect(() => {
+    if (!ready || !follow) return;
+    void flow.setCenter(follow.x, follow.y, { zoom: follow.zoom, duration: 180 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, follow?.x, follow?.y, follow?.zoom]);
+
+  const stageSize = useRef({ w: 0, h: 0 });
+  const wrap = useRef<HTMLDivElement>(null);
+  const reportView = (vp: { x: number; y: number; zoom: number }) => {
+    const el = wrap.current;
+    if (!el) return;
+    stageSize.current = { w: el.clientWidth, h: el.clientHeight };
+    onView({ x: Math.round((el.clientWidth / 2 - vp.x) / vp.zoom), y: Math.round((el.clientHeight / 2 - vp.y) / vp.zoom), zoom: Math.round(vp.zoom * 1000) / 1000 });
+  };
+
   return (
+    <div
+      ref={wrap}
+      className={`cg-flow${laser ? " is-laser" : ""}`}
+      onPointerMove={(e) => {
+        const p = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+        onPointer(p);
+        if (laser) onLaser(p);
+      }}
+      onPointerLeave={() => onPointer(null)}
+    >
     <ReactFlow
       nodes={nodes}
       edges={edges}
@@ -305,7 +415,13 @@ export const Canvas = ({ model, layout, selection, onSelect, onScope, flashing, 
       maxZoom={2.5}
       forceColorMode={theme}
       proOptions={{ hideAttribution: true }}
-      onInit={() => setReady(true)}
+      onInit={(f) => {
+        setReady(true);
+        reportView(f.getViewport());
+      }}
+      onMoveStart={(event) => event && onUserMove()}
+      onMoveEnd={(_, vp) => reportView(vp)}
+      onMove={(_, vp) => reportView(vp)}
       onNodeClick={(_, n) => onSelect(n.type === "group" ? { type: "group", id: n.id.slice(2) } : { type: "element", id: n.id })}
       onNodeDoubleClick={(_, n) => n.type === "group" && onScope(n.id.slice(2))}
       onEdgeClick={(_, e) => onSelect({ type: "edge", id: e.id })}
@@ -314,6 +430,11 @@ export const Canvas = ({ model, layout, selection, onSelect, onScope, flashing, 
       <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} />
       {model.elements.length > 25 && <MiniMap pannable zoomable nodeStrokeWidth={2} nodeClassName={(n) => (n.type === "group" ? "mm-group" : "mm-node")} />}
       <Controls showInteractive={false} position="bottom-left" />
+      <ViewportPortal>
+        <LaserLayer />
+        <CursorLayer model={model.name} boxes={boxes} override={override} ghosts={ghosts} />
+      </ViewportPortal>
     </ReactFlow>
+    </div>
   );
 };

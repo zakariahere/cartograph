@@ -1,11 +1,18 @@
 import { ReactFlowProvider } from "@xyflow/react";
+import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ActivityEntry, ElementView, ModelView, Presence, WorkspaceInfo } from "../src/protocol.ts";
+import type { ActivityEntry, ElementView, ModelView, PageOp, PeerState, Presence, ThreadView, WorkspaceInfo } from "../src/protocol.ts";
 import { api, useLive } from "./api.ts";
-import { Canvas, type Selection } from "./canvas.tsx";
+import { Canvas, type Mark, type Selection } from "./canvas.tsx";
+import { Facepile, LaserIcon, NameDialog, isDetached } from "./collab.tsx";
 import { type Direction, type Layout, layoutFor, withoutLayers } from "./layout.ts";
 import { SignalPaths, ZBMonogram } from "./brand/identity.tsx";
-import { Inspector, Overview, Sidebar, type Tab } from "./panels.tsx";
+import { type CommentApi, type EditApi, Inspector, Overview, Sidebar, type Tab } from "./panels.tsx";
+import { type Identity, laserStore, loadIdentity, peerStore, room, saveIdentity, usePeerMeta } from "./presence.ts";
+
+const AGENT_COLOR = "#315cfd";
+/** Authors in the log that are no one in the room: the first import, and edits made outside Cartograph. */
+const SYSTEM_AUTHORS = new Set(["import", "external"]);
 
 type Theme = "light" | "dark";
 
@@ -52,6 +59,19 @@ export const App = () => {
   const [now, setNow] = useState(Date.now());
   const searchRef = useRef<HTMLInputElement>(null);
 
+  // ---- the room
+  const [me, setMe] = useState<Identity & { known?: boolean }>(loadIdentity);
+  const [asking, setAsking] = useState(!me.known);
+  const meRef = useRef(me);
+  meRef.current = me;
+  const meta = usePeerMeta();
+  const [following, setFollowing] = useState<string>();
+  const [laser, setLaser] = useState(false);
+  const [threads, setThreads] = useState<readonly ThreadView[]>([]);
+  const [override, setOverride] = useState<Record<string, string>>({});
+  const [ghosts, setGhosts] = useState<Record<string, PeerState>>({});
+  const viewRef = useRef<{ x: number; y: number; zoom: number } | undefined>(undefined);
+
   const fit = useCallback((ids: readonly string[] = []) => setFitRequest((f) => ({ n: f.n + 1, ids })), []);
 
   useEffect(() => {
@@ -74,20 +94,53 @@ export const App = () => {
       .catch((e) => setError(String(e.message ?? e)));
   }, []);
 
+  const reloadComments = useCallback(async (n: string) => {
+    try {
+      setThreads(await api.comments(n));
+    } catch {
+      // comments are a side panel: a failed fetch must not blank the map
+    }
+  }, []);
+
   const reload = useCallback(async (n: string) => {
     try {
-      const [m, a] = await Promise.all([api.model(n), api.activity(n)]);
+      const [m, a] = await Promise.all([api.model(n), api.activity(n), reloadComments(n)]);
       setModel(m);
       setActivity(a);
       setError(undefined);
     } catch (e) {
       setError(String((e as Error).message ?? e));
     }
-  }, []);
+  }, [reloadComments]);
 
   useEffect(() => {
     if (name) void reload(name);
   }, [name, reload]);
+
+  // ---- tell the room where this tab is
+  const selectionIds = selection ? [selection.id] : [];
+  useEffect(() => {
+    room.patch({ model: name ?? null });
+  }, [name]);
+  useEffect(() => {
+    room.patch({ selection: selectionIds });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection?.id]);
+  useEffect(() => {
+    room.patch({ following: following ?? null });
+  }, [following]);
+
+  const sayWhoIAm = useCallback(() => {
+    room.patch({
+      name: meRef.current.name,
+      color: meRef.current.color,
+      model: name ?? null,
+      selection: selectionIds,
+      following: following ?? null,
+      ...(viewRef.current ? { view: viewRef.current } : {}),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [name, selection?.id, following]);
 
   // what the map draws: the model, with or without the add-ons' overlay badges
   const drawn = useMemo(() => {
@@ -151,36 +204,101 @@ export const App = () => {
 
   const onPresence = useCallback(
     (p: Presence) => {
-      if (p.type !== "highlight" || p.model !== name) return;
       switch (p.type) {
-        case "highlight":
+        case "state":
+          if (p.peer !== room.peer) peerStore.set(p.peer, p.state);
+          return;
+        case "leave":
+          peerStore.remove(p.peer);
+          setFollowing((f) => (f === p.peer ? undefined : f));
+          return;
+        case "laser":
+          if (p.model === name && p.peer !== room.peer) laserStore.add(p.peer, peerStore.peers()[p.peer]?.color ?? AGENT_COLOR, p.points);
+          return;
+        case "highlight": {
+          if (p.model !== name) return;
           point(p.ids, 9000);
-          setPointer(p.ids.length ? { by: p.by, ids: p.ids } : undefined);
+          const agent = peerStore.peers()[`agent:${p.by}`]?.name ?? (p.by === "claude" ? "Claude" : p.by);
+          setPointer(p.ids.length ? { by: agent, ids: p.ids } : undefined);
           if (p.ids.length) fit(p.ids);
           return;
-        // cursor, laser, selection, follow: the channel carries them already; drawing them comes with multi-user sessions
-        default:
-          return;
+        }
       }
     },
     [name, point, fit],
   );
 
-  const connection = useLive({
-    onChange: (e) => {
-      setWs((w) => (w && !w.models.includes(e.model) ? { ...w, models: [...w.models, e.model].sort() } : w));
-      if (e.model !== name) return;
-      setProblem(undefined);
-      void reload(e.model);
-      flash(
-        e.entries.flatMap((x) => x.touched),
-        2600,
+  /**
+   * An agent's transaction arrives whole (an MCP server never sees a tool call's arguments stream in),
+   * so the page replays it: the agent's cursor visits each thing the change touched, in log order,
+   * and each one lights up as the cursor gets there.
+   */
+  const replayTimers = useRef<number[]>([]);
+  const replay = useCallback(
+    (author: string, ids: readonly string[]) => {
+      const peer = `agent:${author}`;
+      const steps = [...new Set(ids)].slice(0, 24);
+      if (!steps.length) return;
+      if (!peerStore.peers()[peer])
+        setGhosts((g) => ({ ...g, [peer]: { name: author === "claude" ? "Claude" : author, color: AGENT_COLOR, agent: true, model: name ?? "", doing: "editing" } }));
+      replayTimers.current.forEach((t) => window.clearTimeout(t));
+      replayTimers.current = steps.map((id, i) =>
+        window.setTimeout(() => {
+          setOverride((o) => ({ ...o, [peer]: id }));
+          flash(steps.slice(0, i + 1), 2600);
+        }, i * 280),
+      );
+      replayTimers.current.push(
+        window.setTimeout(
+          () => {
+            setOverride(({ [peer]: _, ...o }) => o);
+            setGhosts(({ [peer]: _, ...g }) => g);
+            flash(ids, 1800);
+          },
+          steps.length * 280 + 1400,
+        ),
       );
     },
-    onProblem: (e) => e.model === name && setProblem(e.message),
-    onPresence,
-    onReconnect: () => name && void reload(name),
-  });
+    [name, flash],
+  );
+
+  const connection = useLive(
+    {
+      onChange: (e) => {
+        setWs((w) => (w && !w.models.includes(e.model) ? { ...w, models: [...w.models, e.model].sort() } : w));
+        if (e.model !== name) return;
+        setProblem(undefined);
+        void reload(e.model);
+        const people = new Set(Object.values(peerStore.meta()).filter((p) => !p.agent).map((p) => p.name));
+        people.add(meRef.current.name);
+        const byAgent = e.entries.filter((x) => !SYSTEM_AUTHORS.has(x.author) && !people.has(x.author));
+        const rest = e.entries.filter((x) => !byAgent.includes(x));
+        if (rest.length) flash(rest.flatMap((x) => x.touched), 2600);
+        // oldest first: the replay follows the order Claude wrote in
+        for (const author of new Set(byAgent.map((x) => x.author)))
+          replay(
+            author,
+            [...byAgent]
+              .filter((x) => x.author === author)
+              .reverse()
+              .flatMap((x) => x.touched),
+          );
+      },
+      onProblem: (e) => e.model === name && setProblem(e.message),
+      onPresence,
+      onReconnect: () => name && void reload(name),
+      onHello: (peer, token) => {
+        room.joined(peer, token);
+        sayWhoIAm();
+      },
+      onPeers: (peers) => {
+        const { [room.peer]: _, ...others } = peers;
+        peerStore.reset(others);
+      },
+      onComments: (m) => m === name && void reloadComments(m),
+    },
+    () => meRef.current,
+  );
 
   const [wasLive, setWasLive] = useState(false);
   useEffect(() => {
@@ -193,18 +311,23 @@ export const App = () => {
     return () => window.clearTimeout(t);
   }, [pointer]);
 
-  // keyboard: / or Ctrl+K to search, Esc to clear
+  // keyboard: / or Ctrl+K to search, L for the laser, Esc to clear (and stop following, and put the laser away)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement)?.tagName === "INPUT";
+      const tag = (e.target as HTMLElement)?.tagName;
+      const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
       if ((e.key === "/" && !typing) || (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey))) {
         e.preventDefault();
         searchRef.current?.focus();
+      } else if (e.key.toLowerCase() === "l" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        setLaser((l) => !l);
       } else if (e.key === "Escape") {
         if (typing) (e.target as HTMLInputElement).blur();
         setQuery("");
         setSelection(null);
         setSpot(undefined);
+        setFollowing(undefined);
+        setLaser(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -224,6 +347,81 @@ export const App = () => {
     },
     [model, scope, lay],
   );
+
+  // ---- follow mode
+  const target = following ? meta[following] : undefined;
+  useEffect(() => {
+    if (following && !target) setFollowing(undefined);
+  }, [following, target]);
+  useEffect(() => {
+    if (target?.model && target.model !== name && ws?.models.includes(target.model)) {
+      setName(target.model);
+      setScope(undefined);
+    }
+  }, [target?.model, name, ws]);
+  // an agent has no viewport: following it means keeping what it touches in view
+  const agentSel = target?.agent ? (target.selection ?? []).join(",") : "";
+  useEffect(() => {
+    if (agentSel && target?.model === name) fit(agentSel.split(","));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agentSel]);
+  const followView = target && !target.agent && target.model === name && target.view ? target.view : undefined;
+
+  // ---- what others have selected, and the open threads, drawn on the map
+  const marks = useMemo(() => {
+    const m = new Map<string, Mark[]>();
+    for (const p of Object.values(meta)) {
+      if (p.model !== name) continue;
+      for (const id of p.selection ?? []) m.set(id, [...(m.get(id) ?? []), { name: p.name, color: p.color, editing: p.editing?.id === id, ...(p.agent ? { agent: true } : {}) }]);
+    }
+    return m;
+  }, [meta, name]);
+  const pins = useMemo(() => {
+    const m = new Map<string, number>();
+    if (!model) return m;
+    for (const t of threads) if (!t.resolved && t.on && !isDetached(t, model)) m.set(t.on, (m.get(t.on) ?? 0) + 1);
+    return m;
+  }, [threads, model]);
+
+  const err = (r: { ok: boolean; body: { error?: string; errors?: string[] } }) => (r.ok ? undefined : (r.body.errors?.join("; ") ?? r.body.error ?? "refused"));
+  const comments: CommentApi = {
+    threads,
+    now,
+    colorOf: (who) => (who === me.name ? me.color : Object.values(meta).find((p) => !p.agent && p.name === who)?.color),
+    add: async (text, on) => err(await room.comment(name!, text, on)),
+    reply: async (thread, text) => err(await room.reply(name!, thread, text)),
+    resolve: (thread, resolved) => void room.resolve(name!, thread, resolved),
+    go: (id) => {
+      const isEdge = model?.edges.some((e) => e.id === id);
+      const isGroup = model?.groups.some((g) => g.id === id);
+      select({ type: isEdge ? "edge" : isGroup ? "group" : "element", id });
+      fit([id]);
+    },
+  };
+  const edit: EditApi = {
+    save: async (id, key, value) => {
+      if (!model || !name) return "no model";
+      const op: PageOp = key === "name" ? { op: "rename", id, name: String(value) } : { op: "set", id, key, value };
+      const r = await room.ops(name, model.version, [op]);
+      if (r.status === 409) {
+        void reload(name);
+        return "someone changed the model meanwhile: here is the latest, try again";
+      }
+      return err(r);
+    },
+    focus: (id, key) => room.patch({ editing: key ? { id, key } : null }),
+    editors: (id, key) =>
+      Object.values(meta)
+        .filter((p) => p.model === name && p.editing?.id === id && p.editing.key === key)
+        .map((p) => ({ name: p.name, color: p.color })),
+  };
+
+  const join = (id: Identity) => {
+    saveIdentity(id);
+    setMe({ ...id, known: true });
+    setAsking(false);
+    room.patch({ name: id.name, color: id.color });
+  };
 
   const goTo = (el: ElementView) => {
     select({ type: "element", id: el.id });
@@ -311,6 +509,16 @@ export const App = () => {
               {counts.warn} {counts.warn === 1 ? "warning" : "warnings"}
             </button>
           )}
+          <Facepile me={me} meta={meta} {...(following ? { following } : {})} onFollow={setFollowing} onMe={() => setAsking(true)} {...(name ? { model: name } : {})} />
+          <button
+            className={`cg-icon-btn cg-laser-btn${laser ? " is-on" : ""}`}
+            aria-pressed={laser}
+            onClick={() => setLaser((l) => !l)}
+            title={laser ? "Laser on: everyone sees your trail. L or Esc to put it away" : "Laser pointer (L): a fading trail everyone in the room sees"}
+            style={{ "--peer": me.color } as React.CSSProperties}
+          >
+            <LaserIcon />
+          </button>
           <span className={`cg-live cg-live--${connection}`} title={connection === "live" ? "This page follows the model as it changes" : "Reconnecting to Cartograph"}>
             <span className="live-dot" aria-hidden="true" />
             {connection === "live" ? "Live" : connection === "connecting" ? "Connecting" : "Offline"}
@@ -342,7 +550,20 @@ export const App = () => {
         ) : (
           <aside className="sidebar" />
         )}
-        <section className="stage" ref={stageRef}>
+        <section
+          className={`stage${target ? " is-following" : ""}`}
+          ref={stageRef}
+          style={target ? ({ "--peer": target.color } as React.CSSProperties) : undefined}
+        >
+          {target && (
+            <div className="cg-following" role="status">
+              Following <b>{target.name}</b>
+              {target.agent ? ": the view keeps what it touches in sight" : ""}
+              <button className="text-link" onClick={() => setFollowing(undefined)}>
+                Stop
+              </button>
+            </div>
+          )}
           {model && lay && model.elements.length > 0 && (
             <ReactFlowProvider>
               <Canvas
@@ -356,6 +577,22 @@ export const App = () => {
                 pointed={pointed}
                 fitRequest={fitRequest}
                 theme={theme}
+                marks={marks}
+                pins={pins}
+                override={override}
+                ghosts={ghosts}
+                laser={laser}
+                onPointer={(p) => room.patch({ cursor: p ? { x: Math.round(p.x), y: Math.round(p.y) } : null })}
+                onLaser={(p) => {
+                  laserStore.add("me", me.color, [[p.x, p.y]]);
+                  if (name) room.laser(name, p.x, p.y);
+                }}
+                onView={(v) => {
+                  viewRef.current = v;
+                  room.patch({ view: v });
+                }}
+                onUserMove={() => setFollowing(undefined)}
+                {...(followView ? { follow: followView } : {})}
               />
             </ReactFlowProvider>
           )}
@@ -431,10 +668,19 @@ export const App = () => {
         </section>
         <aside className="panel">
           {model && selection ? (
-            <Inspector model={model} selection={selection} onSelect={select} onScope={(g) => setScope(g)} onClose={() => setSelection(null)} />
+            <Inspector
+              model={model}
+              selection={selection}
+              onSelect={select}
+              onScope={(g) => setScope(g)}
+              onClose={() => setSelection(null)}
+              edit={edit}
+              comments={comments}
+            />
           ) : model ? (
             <Overview
               model={model}
+              comments={comments}
               activity={activity}
               tab={tab}
               onTab={(t) => (setTab(t), setSpot(undefined))}
@@ -450,6 +696,7 @@ export const App = () => {
           ) : null}
         </aside>
       </main>
+      {asking && <NameDialog initial={me} onDone={join} {...(me.known ? { onCancel: () => setAsking(false) } : {})} />}
     </div>
   );
 };

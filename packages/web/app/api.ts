@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { ActivityEntry, ModelView, Presence, ServerEvent, WorkspaceInfo } from "../src/protocol.ts";
+import type { ActivityEntry, ModelView, PeerState, Presence, ServerEvent, ThreadView, WorkspaceInfo } from "../src/protocol.ts";
 
 const getJson = async <T,>(path: string): Promise<T> => {
   const r = await fetch(path, { cache: "no-store" });
@@ -12,6 +12,7 @@ export const api = {
   workspace: () => getJson<WorkspaceInfo>("/api/workspace"),
   model: (name: string) => getJson<ModelView>(`/api/models/${encodeURIComponent(name)}`),
   activity: (name: string, limit = 40) => getJson<ActivityEntry[]>(`/api/models/${encodeURIComponent(name)}/activity?limit=${limit}`),
+  comments: (name: string) => getJson<ThreadView[]>(`/api/models/${encodeURIComponent(name)}/comments`),
 };
 
 export type Connection = "connecting" | "live" | "offline";
@@ -23,15 +24,23 @@ export interface LiveHandlers {
   onPresence(p: Presence): void;
   /** The stream came back after a drop: anything may have changed meanwhile. */
   onReconnect(): void;
+  /** This tab joined the room (again, after a drop): its id and token, and who is already here. */
+  onHello(peer: string, token: string): void;
+  onPeers(peers: Readonly<Record<string, PeerState>>): void;
+  onComments(model: string): void;
 }
 
-/** One EventSource for the page. The browser reconnects by itself; we only report the state. */
-export const useLive = (handlers: LiveHandlers): Connection => {
+/**
+ * One EventSource for the page, joined to the room as `who`. The browser reconnects by itself;
+ * each reconnect is a new join with a new id, so the app says again where it is.
+ */
+export const useLive = (handlers: LiveHandlers, who: () => { name: string; color: string }): Connection => {
   const [state, setState] = useState<Connection>("connecting");
   const ref = useRef(handlers);
   ref.current = handlers;
   useEffect(() => {
-    const es = new EventSource("/api/events");
+    const me = who();
+    const es = new EventSource(`/api/events?join=1&name=${encodeURIComponent(me.name)}&color=${encodeURIComponent(me.color)}`);
     let dropped = false;
     es.onopen = () => {
       setState("live");
@@ -47,7 +56,11 @@ export const useLive = (handlers: LiveHandlers): Connection => {
     on("change", (e) => ref.current.onChange(e));
     on("problem", (e) => ref.current.onProblem(e));
     on("presence", (e) => ref.current.onPresence(e.event));
+    on("hello", (e) => ref.current.onHello(e.peer, e.token));
+    on("peers", (e) => ref.current.onPeers(e.peers));
+    on("comments", (e) => ref.current.onComments(e.model));
     return () => es.close();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return state;
 };

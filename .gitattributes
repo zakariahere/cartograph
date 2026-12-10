@@ -1,2 +1,4 @@
+# Snapshots are canonical bytes: LF everywhere, whatever core.autocrlf says.
+*.cg.jsonl text eol=lf
 # Comment files are append-only event logs: the union of two branches is the history of both.
-*.comments.jsonl merge=union
+*.comments.jsonl text eol=lf merge=union

@@ -168,7 +168,7 @@ const doingOf = (tool: ToolSpec): string => {
   return tool.readOnly ? "reading" : "editing";
 };
 
-export const AGENT_COLOR = "#0875ff";
+export const AGENT_COLOR = "#315cfd";
 
 /**
  * Claude as a participant: after each tool call, its cursor moves to what the call touched and

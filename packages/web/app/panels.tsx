@@ -1,7 +1,8 @@
 import type React from "react";
-import { type ReactNode, useMemo, useState } from "react";
-import type { ActivityEntry, EdgeView, ElementView, FindingView, ModelView, OverlayView, PropView, ScorecardView, Severity } from "../src/protocol.ts";
-import { Badges, type Selection } from "./canvas.tsx";
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import type { ActivityEntry, EdgeView, ElementView, FindingView, ModelView, OverlayView, PropView, Scalar, ScorecardView, Severity, ThreadView } from "../src/protocol.ts";
+import { Badges, type Mark, type Selection } from "./canvas.tsx";
+import { Composer, Thread, isDetached } from "./collab.tsx";
 import { badgesOf } from "./layout.ts";
 
 const SEV_LABEL: Record<Severity, string> = { error: "Error", warn: "Warning", info: "Info" };
@@ -181,7 +182,7 @@ const Finding = ({ f, model, onSelect }: { f: FindingView; model: ModelView; onS
 );
 
 /** A kind's own props, then each cross-cutting add-on's "addon:key" props under its own heading. */
-const AllProps = ({ props, model, id }: { props: readonly PropView[]; model: ModelView; id: string }) => {
+const AllProps = ({ props, model, id, edit }: { props: readonly PropView[]; model: ModelView; id: string; edit: EditApi }) => {
   const nsOf = (k: string) => (k.indexOf(":") > 0 ? k.slice(0, k.indexOf(":")) : "");
   const own = props.filter((p) => nsOf(p.key) === "");
   const spaces = [...new Set(props.map((p) => nsOf(p.key)).filter(Boolean))];
@@ -190,14 +191,19 @@ const AllProps = ({ props, model, id }: { props: readonly PropView[]; model: Mod
     <>
       <section>
         <h3 className="cg-h">Properties</h3>
-        <Props props={own} />
+        <Props props={own} id={id} edit={edit} />
       </section>
       {(spaces.length > 0 || badges.length > 0) && (
         <section>
           <h3 className="cg-h">{spaces.length === 1 ? sentence(spaces[0]!) : (model.overlays.filter((o) => o.badges[id]?.length).map((o) => o.title).join(" · ") || "Cross-cutting")}</h3>
           {badges.length > 0 && <Badges badges={badges} className="insp__badges" />}
           {spaces.map((ns) => (
-            <Props key={ns} props={props.filter((p) => nsOf(p.key) === ns).map((p) => ({ ...p, key: spaces.length === 1 ? p.key.slice(ns.length + 1) : p.key }))} />
+            <Props
+              key={ns}
+              id={id}
+              edit={edit}
+              props={props.filter((p) => nsOf(p.key) === ns).map((p) => ({ ...p, full: p.key, key: spaces.length === 1 ? p.key.slice(ns.length + 1) : p.key }))}
+            />
           ))}
           {spaces.length === 0 && <p className="muted small">Nothing declared: these come from the add-ons' defaults.</p>}
         </section>
@@ -206,7 +212,7 @@ const AllProps = ({ props, model, id }: { props: readonly PropView[]; model: Mod
   );
 };
 
-const Props = ({ props }: { props: readonly PropView[] }) =>
+const Props = ({ props, id, edit }: { props: readonly (PropView & { full?: string })[]; id: string; edit: EditApi }) =>
   props.length === 0 ? (
     <p className="muted small">No properties.</p>
   ) : (
@@ -216,14 +222,166 @@ const Props = ({ props }: { props: readonly PropView[] }) =>
           <tr key={p.key} className={p.defaulted ? "is-default" : ""}>
             <th title={p.short ? `short: ${p.short}` : undefined}>{p.key}</th>
             <td>
-              {String(p.value)}
-              {p.defaulted && <span className="cg-default">default</span>}
+              <Editable value={p.defaulted ? undefined : p.value} id={id} field={p.full ?? p.key} edit={edit} kind={typeof p.value as "string" | "number" | "boolean"}>
+                {String(p.value)}
+                {p.defaulted && <span className="cg-default">default</span>}
+              </Editable>
             </td>
           </tr>
         ))}
       </tbody>
     </table>
   );
+
+// ---------------------------------------------------------------- editing and comments
+
+/** What the page may change: names and prop values, as ops under your name. Structure stays with Claude. */
+export interface EditApi {
+  /** Saves one value ("name" renames); answers with an error to show, or nothing when it went in. */
+  save(id: string, key: string, value: Scalar | null): Promise<string | undefined>;
+  /** Tells the room which field this tab is editing, or none. */
+  focus(id: string, key: string | null): void;
+  /** Others editing this field right now. */
+  editors(id: string, key: string): readonly Mark[];
+}
+
+export interface CommentApi {
+  readonly threads: readonly ThreadView[];
+  readonly now: number;
+  colorOf(name: string): string | undefined;
+  add(text: string, on?: string): Promise<string | undefined>;
+  reply(thread: string, text: string): Promise<string | undefined>;
+  resolve(thread: string, resolved: boolean): void;
+  go(id: string): void;
+}
+
+const Editors = ({ marks }: { marks: readonly Mark[] }) =>
+  marks.length === 0 ? null : (
+    <span className="cg-editors">
+      {marks.map((m, i) => (
+        <span key={i} className="cg-mark" style={{ "--peer": m.color } as CSSProperties}>
+          {m.name} ✎
+        </span>
+      ))}
+    </span>
+  );
+
+/** A value that turns into a field on click. Enter saves, Escape gives up; the room sees you editing. */
+const Editable = ({
+  value,
+  id,
+  field,
+  edit,
+  kind,
+  className = "",
+  children,
+}: {
+  value: Scalar | undefined;
+  id: string;
+  field: string;
+  edit: EditApi;
+  kind: "string" | "number" | "boolean";
+  className?: string;
+  children: ReactNode;
+}) => {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [err, setErr] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement & HTMLSelectElement>(null);
+  const others = edit.editors(id, field);
+  useEffect(() => {
+    if (open) input.current?.focus();
+  }, [open]);
+  const start = () => {
+    setDraft(value === undefined ? "" : String(value));
+    setErr(undefined);
+    setOpen(true);
+    edit.focus(id, field);
+  };
+  const stop = () => {
+    setOpen(false);
+    edit.focus(id, null);
+  };
+  const commit = async () => {
+    if (busy) return;
+    const raw = draft.trim();
+    let v: Scalar | null;
+    if (raw === "") v = field === "name" ? "" : null;
+    else if (kind === "number") v = Number(raw);
+    else if (kind === "boolean") v = raw === "true";
+    else v = raw;
+    if (kind === "number" && typeof v === "number" && !Number.isFinite(v)) return setErr("not a number");
+    if (field === "name" && !raw) return setErr("a name cannot be empty");
+    if (v === value || (v === null && value === undefined)) return stop();
+    setBusy(true);
+    const e = await edit.save(id, field, v);
+    setBusy(false);
+    if (e) setErr(e);
+    else stop();
+  };
+  if (!open)
+    return (
+      <span className={`cg-editable ${className}`}>
+        <button className="cg-editable__value" onClick={start} title={`Edit ${field}`} aria-label={`Edit ${field}: ${value ?? "default"}`}>
+          {children}
+        </button>
+        <Editors marks={others} />
+      </span>
+    );
+  const keys = (e: React.KeyboardEvent) => {
+    e.stopPropagation();
+    if (e.key === "Enter") void commit();
+    if (e.key === "Escape") stop();
+  };
+  return (
+    <span className={`cg-editable is-open ${className}`}>
+      {kind === "boolean" ? (
+        <select ref={input} className="bk-field__control" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={keys} onBlur={() => void commit()}>
+          <option value="true">true</option>
+          <option value="false">false</option>
+        </select>
+      ) : (
+        <input
+          ref={input}
+          className="bk-field__control"
+          inputMode={kind === "number" ? "decimal" : undefined}
+          value={draft}
+          disabled={busy}
+          placeholder={field === "name" ? "" : "empty: back to the default"}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={keys}
+          onBlur={() => void commit()}
+        />
+      )}
+      <Editors marks={others} />
+      {err && <span className="cg-editable__err">{err}</span>}
+    </span>
+  );
+};
+
+/** Threads pinned to one thing, and a box to start one there. */
+const PinnedComments = ({ id, model, c }: { id: string; model: ModelView; c: CommentApi }) => {
+  const mine = c.threads.filter((t) => t.on === id);
+  const open = mine.filter((t) => !t.resolved);
+  const [showResolved, setShowResolved] = useState(false);
+  return (
+    <section className="cg-pinned">
+      <h3 className="cg-h">
+        Comments <span className="cg-h__n">{open.length}</span>
+      </h3>
+      {(showResolved ? mine : open).map((t) => (
+        <Thread key={t.id} t={t} model={model} now={c.now} showPin={false} colorOf={c.colorOf} onGo={c.go} onReply={(text) => c.reply(t.id, text)} onResolve={(r) => c.resolve(t.id, r)} />
+      ))}
+      {mine.length > open.length && (
+        <button className="text-link small" onClick={() => setShowResolved((s) => !s)}>
+          {showResolved ? "Hide resolved" : `Show ${mine.length - open.length} resolved`}
+        </button>
+      )}
+      <Composer placeholder="Pin a comment here: a question, a decision, a doubt" onSubmit={(text) => c.add(text, id)} />
+    </section>
+  );
+};
 
 // ---------------------------------------------------------------- inspector
 
@@ -233,15 +391,25 @@ interface InspectorProps {
   onSelect: (s: Selection) => void;
   onScope: (g?: string) => void;
   onClose: () => void;
+  edit: EditApi;
+  comments: CommentApi;
 }
 
-export const Inspector = ({ model, selection, onSelect, onScope, onClose }: InspectorProps) => {
+export const Inspector = ({ model, selection, onSelect, onScope, onClose, edit, comments }: InspectorProps) => {
   const nameOf = (id: string) => model.elements.find((e) => e.id === id)?.name ?? id;
   const findingsOn = (id: string) => model.findings.filter((f) => f.subjects.includes(id));
-  const head = (eyebrow: ReactNode, title: string, id: string) => (
+  const head = (eyebrow: ReactNode, title: string, id: string, renamable = false) => (
     <header className="insp__head">
       <div className="insp__eyebrow">{eyebrow}</div>
-      <h2>{title}</h2>
+      <h2>
+        {renamable ? (
+          <Editable value={title} id={id} field="name" edit={edit} kind="string" className="is-title">
+            {title}
+          </Editable>
+        ) : (
+          title
+        )}
+      </h2>
       <code className="insp__id">{id}</code>
       <button className="icon-btn insp__close" onClick={onClose} aria-label="Close">
         ×
@@ -264,6 +432,7 @@ export const Inspector = ({ model, selection, onSelect, onScope, onClose }: Insp
           </span>,
           el.name,
           el.id,
+          true,
         )}
         {kind?.doc && <p className="insp__doc">{kind.doc}</p>}
         {group && (
@@ -282,7 +451,8 @@ export const Inspector = ({ model, selection, onSelect, onScope, onClose }: Insp
             ))}
           </section>
         )}
-        <AllProps props={el.props} model={model} id={el.id} />
+        <PinnedComments id={el.id} model={model} c={comments} />
+        <AllProps props={el.props} model={model} id={el.id} edit={edit} />
         <section>
           <h3 className="cg-h">Connections <span className="cg-h__n">{edges.length}</span></h3>
           {edges.length === 0 && <p className="muted small">Not connected to anything.</p>}
@@ -318,7 +488,8 @@ export const Inspector = ({ model, selection, onSelect, onScope, onClose }: Insp
         {findingsOn(e.id).map((f, i) => (
           <Finding key={i} f={f} model={model} onSelect={onSelect} />
         ))}
-        <AllProps props={e.props} model={model} id={e.id} />
+        <PinnedComments id={e.id} model={model} c={comments} />
+        <AllProps props={e.props} model={model} id={e.id} edit={edit} />
         <ReadOnlyNote />
       </div>
     );
@@ -331,7 +502,7 @@ export const Inspector = ({ model, selection, onSelect, onScope, onClose }: Insp
   const fs = model.findings.filter((f) => f.subjects.some((s) => ids.has(s)));
   return (
     <div className="insp">
-      {head(<span className="kind-chip">Group</span>, g.name, g.id)}
+      {head(<span className="kind-chip">Group</span>, g.name, g.id, true)}
       <p>
         <button className="btn btn--primary btn--sm" onClick={() => onScope(g.id)}>
           Show {g.name} on its own
@@ -345,6 +516,7 @@ export const Inspector = ({ model, selection, onSelect, onScope, onClose }: Insp
           ))}
         </section>
       )}
+      <PinnedComments id={g.id} model={model} c={comments} />
       <section>
         <h3 className="cg-h">Elements <span className="cg-h__n">{members.length}</span></h3>
         <ul className="conns">
@@ -400,7 +572,8 @@ const Gone = ({ onClose }: { onClose: () => void }) => (
 
 const ReadOnlyNote = () => (
   <p className="insp__note">
-    Read-only on purpose. Ask Claude to change it: every change goes through the schema checks and lands in the op log.
+    Click a name or a value to change it: it goes in as an op under your name, through the same schema checks as Claude's. New boxes and routes are
+    modelled, not drawn: ask Claude.
   </p>
 );
 
@@ -411,6 +584,7 @@ export type Tab = string;
 
 interface OverviewProps {
   model: ModelView;
+  comments: CommentApi;
   activity: readonly ActivityEntry[];
   tab: Tab;
   onTab: (t: Tab) => void;
@@ -422,7 +596,7 @@ interface OverviewProps {
   now: number;
 }
 
-export const Overview = ({ model, activity, tab, onTab, onSelect, onFlash, spot, onSpot, now }: OverviewProps) => {
+export const Overview = ({ model, comments, activity, tab, onTab, onSelect, onFlash, spot, onSpot, now }: OverviewProps) => {
   const count = (s: Severity) => model.findings.filter((f) => f.severity === s).length;
   const graded = model.overlays.filter((o) => o.scorecards.length > 0);
   const current = graded.find((o) => o.addon === tab);
@@ -440,12 +614,17 @@ export const Overview = ({ model, activity, tab, onTab, onSelect, onFlash, spot,
             </button>
           );
         })}
+        <button role="tab" aria-selected={tab === "comments"} className={tab === "comments" ? "is-active" : ""} onClick={() => onTab("comments")}>
+          Comments <span className="tab__n">{comments.threads.filter((t) => !t.resolved).length}</span>
+        </button>
         <button role="tab" aria-selected={tab === "activity"} className={tab === "activity" ? "is-active" : ""} onClick={() => onTab("activity")}>
           Activity <span className="tab__n">v{model.version}</span>
         </button>
       </div>
       {current ? (
         <Scorecards overlay={current} model={model} spot={spot} onSpot={onSpot} onSelect={onSelect} />
+      ) : tab === "comments" ? (
+        <AllComments model={model} c={comments} />
       ) : tab === "findings" ? (
         <div className="overview__body">
           <p className="overview__lede">
@@ -483,6 +662,31 @@ export const Overview = ({ model, activity, tab, onTab, onSelect, onFlash, spot,
             ))}
           </ol>
         </div>
+      )}
+    </div>
+  );
+};
+
+const AllComments = ({ model, c }: { model: ModelView; c: CommentApi }) => {
+  const [showResolved, setShowResolved] = useState(false);
+  const open = c.threads.filter((t) => !t.resolved);
+  const detached = open.filter((t) => isDetached(t, model));
+  const shown = [...(showResolved ? c.threads : open)].sort((a, b) => (a.updated < b.updated ? 1 : -1));
+  return (
+    <div className="overview__body">
+      <p className="overview__lede">
+        The design discussion, pinned to what it is about. Saved next to the model in Git, never inside it; Claude reads it before it changes
+        what a thread is about.{detached.length > 0 && ` ${detached.length} open ${detached.length === 1 ? "thread is" : "threads are"} about something no longer in the model.`}
+      </p>
+      <Composer placeholder="Comment on the whole model (select a box to pin one to it)" onSubmit={(text) => c.add(text)} />
+      {shown.map((t) => (
+        <Thread key={t.id} t={t} model={model} now={c.now} showPin colorOf={c.colorOf} onGo={c.go} onReply={(text) => c.reply(t.id, text)} onResolve={(r) => c.resolve(t.id, r)} />
+      ))}
+      {shown.length === 0 && <p className="muted small">No open threads.</p>}
+      {c.threads.length > open.length && (
+        <button className="text-link small" onClick={() => setShowResolved((s) => !s)}>
+          {showResolved ? "Hide resolved" : `Show ${c.threads.length - open.length} resolved`}
+        </button>
       )}
     </div>
   );
