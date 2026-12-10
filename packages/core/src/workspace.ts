@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { appendFile, mkdir, readFile, readdir, realpath, rename, writeFile } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import type { AddOn } from "./addon.ts";
 import { ParseError, parseLog, parseModel, serializeEnvelope, serializeModel } from "./jsonl.ts";
@@ -49,6 +49,22 @@ export const readConfig = async (root: string): Promise<WorkspaceConfig> => {
   return { models: insideRoot(root, c.models, "models"), opLog: insideRoot(root, c.opLog, "opLog"), addons: c.addons };
 };
 
+/**
+ * Throws unless `target` stays under `root` once symlinks are resolved. A path that does not
+ * exist yet is judged by its deepest existing ancestor, so a symlinked parent cannot escape either.
+ */
+export const assertInsideRoot = async (root: string, target: string): Promise<void> => {
+  const realRoot = await realpath(root);
+  let probe = resolve(target);
+  while (!existsSync(probe)) {
+    const up = dirname(probe);
+    if (up === probe) break;
+    probe = up;
+  }
+  const rel = relative(realRoot, await realpath(probe));
+  if (rel.startsWith("..") || isAbsolute(rel)) throw new Error(`refusing to write outside the workspace: ${target}`);
+};
+
 export type CommitResult =
   | { ok: true; model: Model; envelopes: Envelope[] }
   | { ok: false; errors: string[]; version: number };
@@ -85,13 +101,7 @@ export class Workspace {
       return a;
     });
     // A symlinked folder in a cloned repo must not lead writes outside the workspace.
-    const realRoot = await realpath(abs);
-    for (const [field, dir] of [["models", config.models], ["opLog", config.opLog]] as const) {
-      const p = join(abs, dir);
-      if (!existsSync(p)) continue;
-      const rel = relative(realRoot, await realpath(p));
-      if (rel.startsWith("..") || isAbsolute(rel)) throw new Error(`${CONFIG_FILE}: "${field}" resolves outside the workspace (symlink?)`);
-    }
+    for (const dir of [config.models, config.opLog]) await assertInsideRoot(abs, join(abs, dir));
     return new Workspace(abs, config, new Registry(enabled), live);
   }
 
@@ -222,6 +232,7 @@ export class Workspace {
     }));
     const model: Model = { ...m, version: version + ops.length };
 
+    await assertInsideRoot(this.root, this.logPath(name));
     await mkdir(join(this.root, this.config.opLog), { recursive: true });
     await appendFile(this.logPath(name), envelopes.map((e) => serializeEnvelope(e) + "\n").join(""), "utf8");
     // Reconciling on load records the drift in the log but leaves the file as the user wrote it.
@@ -232,6 +243,7 @@ export class Workspace {
 
   private async writeSnapshot(m: Model): Promise<void> {
     const p = this.snapshotPath(m.name);
+    await assertInsideRoot(this.root, p);
     await mkdir(join(this.root, this.config.models), { recursive: true });
     const tmp = `${p}.tmp`;
     await writeFile(tmp, serializeModel(m), "utf8");

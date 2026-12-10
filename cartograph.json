@@ -1,0 +1,5 @@
+{
+  "models": "docs/architecture",
+  "opLog": ".cartograph",
+  "addons": ["kafka"]
+}
