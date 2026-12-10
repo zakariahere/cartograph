@@ -6,8 +6,10 @@ description: Review and improve the resilience of a Cartograph design with the r
 # Reliability review with Cartograph
 
 The lens grades each flow (an entry service and everything its data reaches) against the
-Well-Architected reliability practices. It reads Kafka through Kafka's adapter, so Kafka's own
-rules still own DLQs and durability; the lens adds what crosses domains.
+Well-Architected reliability practices. It reads Kafka, MongoDB and CQRS through their adapters,
+so each domain's own rules still own what they check better (DLQs, collection durability,
+handler idempotency); the lens adds what crosses domains, such as a CQRS write into a Mongo
+collection that never times out.
 
 1. `reliability_score` first. Work on the worst flow, and on `FAIL` lines before notes.
 2. For each failing practice, read the subjects with `model_get` before proposing anything.

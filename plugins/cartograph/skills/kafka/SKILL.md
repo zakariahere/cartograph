@@ -3,9 +3,9 @@ name: kafka-design
 description: Team conventions for designing Kafka topologies with Cartograph. Use when adding or reviewing topics, producers, consumer groups or connectors in a Cartograph model.
 ---
 
-# Kafka design conventions (stub, phase 1)
+# Kafka design conventions
 
-The tools give ability; this skill gives judgment. Phase 1 ships the shape only.
+The tools give ability; this skill gives judgment.
 
 - Read with `model_outline` first, then `model_get` on what you change. Never ask for the whole model.
 - New topics: `replication.factor=3`, `min.insync.replicas=2`, an explicit `key`, and `ordering` set on purpose.

@@ -9,10 +9,12 @@ reliability pillar. Kafka is the first domain it reads.
 
 The lens owns a small, domain-free vocabulary, the **port** (`src/port.ts`):
 
-- **Node roles**: `service` (runs code, has instances), `buffer` (holds messages), `infra` (ignored).
+- **Node roles**: `service` (runs code, has instances), `buffer` (holds messages), `store` (holds
+  data at rest), `message` (a message type with no runtime: flows pass through it), `infra` (ignored).
 - **Edge roles**: `call` (sync), `send` (async write), `receive` (a service reading a buffer),
-  `dead-letter` (where a receiver parks what it cannot process). Each mapping says whether data
-  flows from `to` to `from`.
+  `dead-letter` (where a receiver parks what it cannot process), `handoff` (an in-process step:
+  carries the flow, takes no check). Each mapping says whether data flows from `to` to `from`, and
+  may be computed per edge when the design decides (a sync command is a call, an async one a send).
 - **Facts**: `critical`, `timeout`, `retries`, `backoff`, `idempotent`, `circuitBreaker`,
   `fallback`, `delivery`, `failurePath`, `replicas`, `durableWrites`, `retention`, `instances`,
   `bulkhead`, `maxLag`, each with an optional `source` that says where an implied value came from.
@@ -22,11 +24,21 @@ because only Kafka knows that an unset `retries` means "until `delivery.timeout.
 `acks=1` quietly turns idempotence off. `packages/addon-kafka/src/reliability.ts` imports the port
 as types only, so Kafka still works with the lens off.
 
+An adapter may also say, through `inbound`, what its domain's client does to anything another
+domain draws into one of its nodes: Kafka gives a CQRS publish into a topic the producer
+defaults, MongoDB gives a write into a collection the driver's (no timeout, one retryable write,
+`w` from the collection). The edge's own domain still wins, and declared facets win over both.
+
 Nobody but the composition root knows both sides:
 
 ```ts
 // packages/server/src/addons.ts
-export const AVAILABLE_ADDONS = [kafka, reliability([kafkaReliability])];
+export const AVAILABLE_ADDONS = [
+  kafka,
+  mongo,
+  cqrs({ channels: [KAFKA.topic], stores: [MONGO.collection] }),
+  reliability([kafkaReliability, mongoReliability, cqrsReliability]),
+];
 ```
 
 A test fails if a lens source file names a domain, as one already does for the core.
@@ -58,9 +70,12 @@ kinds:
 | --- | --- | --- |
 | `reliability.no-failure-path` | `kafka.no-dlq` | consumer groups |
 | `reliability.not-durable` | `kafka.critical-durability`, `kafka.min-isr-vs-rf` | topics, producers |
+| `reliability.not-durable` | `mongo.durability` | collections |
+| `reliability.retry-not-idempotent` | `cqrs.idempotent-handlers`, `cqrs.command-idempotency` | projections, process managers, commands |
 
-The lens skips the check there and scores the refining rules' findings in its place. Sink
-connectors and Streams apps have no Kafka rule for a failure path, so the lens still checks them.
+The lens skips the check when any element its finding names is of a refined kind, and scores the
+refining rules' findings in its place. Sink connectors and Streams apps have no Kafka rule for a
+failure path, so the lens still checks them.
 
 ## The checks
 
@@ -70,12 +85,12 @@ connectors and Streams apps have no Kafka rule for a failure path, so the lens s
 | `no-retry-policy` | REL05-BP03 Control and limit retry calls | a call or send declares no retry policy at all |
 | `retry-no-backoff` | REL05-BP03 | something retries without backoff (retry storm) |
 | `retry-not-idempotent` | REL04-BP04 Make mutating operations idempotent | a retried write, or an at-least-once delivery, is not idempotent |
-| `no-circuit-breaker` | REL05-BP01 Graceful degradation | a sync call has neither a breaker nor a fallback |
+| `no-circuit-breaker` | REL05-BP01 Graceful degradation | a sync call has neither a breaker nor a fallback (not asked of a caller that works off a buffer, nor of a write to a store) |
 | `no-failure-path` | REL05 | a receiver has no dead-letter, skip or stop plan |
 | `unwatched-backlog` | REL05-BP04 Fail fast and limit queues | nobody watches a receiver's lag, so messages expire unread or pile up |
-| `no-bulkhead` | REL10 Fault isolation | one service takes critical and minor input through the same path |
+| `no-bulkhead` | REL10 Fault isolation | one service takes critical and minor input through the same path (message types on one buffer are one input) |
 | `single-instance` | REL11 Withstand component failures | a critical service runs one instance (or does not say) |
-| `not-durable` | REL11 | a critical buffer keeps fewer than 3 replicas, or a write to it is not replicated |
+| `not-durable` | REL11 | a critical buffer or store keeps fewer than 3 replicas, or a write to it is not replicated |
 
 Severity follows criticality: `warn` where something critical is involved, `info` otherwise
 (`not-durable` is an `error`). "Not declared" counts as "not there": a design that does not say it
@@ -126,6 +141,5 @@ Declared values win over what the domain implies.
 
 `importers` declares `reliability.resilience4j` and `reliability.play-ws`. Both are hooks only: an
 importer reads retry, time limiter, circuit breaker and bulkhead config, or Play WS client
-timeouts, from code, and writes the same `reliability:` props a person would. The next domain
-(CQRS, MongoDB, plain HTTP services) gets the lens by shipping an adapter; sync calls only get
-real content once a domain with `call` edges exists.
+timeouts, from code, and writes the same `reliability:` props a person would. CQRS and MongoDB
+ship adapters ([cqrs-and-mongo.md](cqrs-and-mongo.md)); plain HTTP services would be next.

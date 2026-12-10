@@ -27,3 +27,12 @@ wired in `packages/server/src/addons.ts`. The core gained two generic extensions
 | 8 | **Resilience props on Kafka kinds.** Putting `timeout` or `max-lag` into Kafka's schemas would have made every domain re-invent them. | **Facets**: an add-on declares props it may put on other add-ons' kinds, stored as `<add-on>:<key>` and checked against its schema. The core checks the namespace, the target kind and the schema, nothing else. |
 | 9 | **Scores and badges in the web app.** The view wanted to know about flows and grades. | **Overlays**: an add-on returns badges by id and graded scorecards. The view draws them as given. |
 | 10 | **A lens rule duplicating a Kafka rule.** "Consumer with no DLQ" exists in both vocabularies. | Not a core change at all: the adapter declares which lens checks its rules refine, on which kinds. |
+
+## CQRS and MongoDB: the core changed not at all
+
+| # | Temptation | What happens instead |
+| --- | --- | --- |
+| 11 | **A core "realises" edge** between a logical element and a physical one (event on a topic, read model in a collection). | CQRS declares `published_on` and `stored_in` with target kinds passed in by the composition root. Same slot-and-wire pattern as the lens adapters. |
+| 12 | **A Mongo `dependsOn` CQRS**, so collections know who writes them. | Mongo owns no write edges. Its lens adapter says, through `inbound`, what its driver does to any write into a collection, whoever draws it. |
+| 13 | **Index lists as a core prop type.** | Indexes are elements linked to their collection, and keys are a string the Mongo schema validates. The planner lives in the add-on. |
+| 14 | **Hiding the physical layer in the view by kind name.** | Layers come from each kind's add-on, which the view model already carries. |

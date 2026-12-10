@@ -5,9 +5,11 @@ elements, edges and groups, validated by add-on schemas, checked by add-on rules
 through recorded operations. Senior developers review the design in a PR. Claude reads and edits
 the same model through MCP tools. Pictures are renders of the model, never the source.
 
-Phase 1 is a domain-free core plus the Kafka add-on, which proves the core needs no Kafka concept,
-and the reliability lens, a cross-cutting add-on that reads Kafka through an adapter and grades
-each flow against the Well-Architected reliability pillar ([docs/reliability-lens.md](docs/reliability-lens.md)).
+A domain-free core carries four add-ons: Kafka, MongoDB and CQRS as domains, and the reliability
+lens, a cross-cutting add-on that reads every domain through its adapter and grades each flow
+against the Well-Architected reliability pillar ([docs/reliability-lens.md](docs/reliability-lens.md)).
+CQRS is the logical layer and meets Kafka topics and Mongo collections through bridge edges wired
+at the composition root, so no add-on names another ([docs/cqrs-and-mongo.md](docs/cqrs-and-mongo.md)).
 
 ![The example model, exported to Excalidraw](docs/architecture/shop.png)
 
@@ -65,7 +67,7 @@ so each developer runs this line once.
 and tools, which keeps Claude's context small.
 
 ```json
-{ "models": "docs/architecture", "opLog": ".cartograph", "addons": ["kafka", "reliability"] }
+{ "models": "docs/architecture", "opLog": ".cartograph", "addons": ["kafka", "mongo", "cqrs", "reliability"] }
 ```
 
 - **Models** (`docs/architecture/<name>.cg.jsonl`) are committed. They use canonical JSONL: one line
@@ -91,6 +93,8 @@ and tools, which keeps Claude's context small.
 | `model_highlight(ids)` | Points at elements in the open live view. Live only, never saved. |
 | `view_url(model?, focus?)` | Link to the live view, optionally zoomed on some ids. |
 | `kafka_check_ordering(topic)` | Kafka only. A per-key ordering verdict, from producers to consumers, in one call. |
+| `cqrs_trace(command)` | CQRS only. One command end to end: decision, events, read models, sagas, where it turns eventual, problems on the path. |
+| `mongo_plan(collection)` | MongoDB only. The index each access pattern gets (ESR), in-memory sorts, idle indexes, document size. |
 | `reliability_score(flow?)` | Reliability lens only. Grades each flow against the reliability practices, worst first. |
 
 Every answer uses a compact line format: `<id> <kind> ["name"] key=value ...`. Output sizes,
@@ -104,10 +108,12 @@ startup time and memory are in [docs/measurements.md](docs/measurements.md).
 | `packages/mcp` | The eight generic tools and the adapter to the MCP SDK. |
 | `packages/render-excalidraw` | The generic Excalidraw writer, driven by add-on render hints. |
 | `packages/addon-kafka` | Kafka kinds, edges, seven rules, `kafka_check_ordering`, and Kafka's adapter for the reliability lens. |
+| `packages/addon-cqrs` | CQRS kinds in event-storming colours, the `published_on` and `stored_in` bridges, ten rules, `cqrs_trace`, and its lens adapter. |
+| `packages/addon-mongo` | MongoDB kinds, embed vs reference, an ESR planner, eight rules, `mongo_plan`, and its lens adapter. |
 | `packages/addon-reliability` | The reliability lens: its port (roles and facts), ten checks, derived flows, scores, badges and `reliability_score`. Names no domain. |
 | `packages/web` | The live view: read-only HTTP API, server-sent events, file watch, and the React Flow app in `app/`. |
-| `packages/server` | Entry point (MCP over stdio plus the live view) and the list of built-in add-ons. |
-| `plugins/cartograph` | Claude Code plugin skeleton: MCP config plus one skill per add-on (Kafka is a stub). |
+| `packages/server` | Entry point (MCP over stdio plus the live view) and the composition root: the built-in add-ons, the lens's adapters and CQRS's bridges. |
+| `plugins/cartograph` | Claude Code plugin skeleton: MCP config plus one skill per add-on. |
 
 Writing an add-on means one `AddOn` value. It holds element and edge types with zod schemas, pure
 `rules: (model) => Finding[]`, optional tools and render hints. A cross-cutting add-on adds a
@@ -121,12 +127,13 @@ the core was tempted to learn Kafka, and what it does instead.
 - `npm run demo` drives Cartograph over stdio like Claude does, so you can watch the view react.
 - `npm run dev` rebuilds the server and the app on every save.
 - `node scripts/example.mjs` rebuilds the example model over stdio, through the same tools Claude uses, then validates and draws it.
+- `node scripts/insurance.mjs` rebuilds the embedded-insurance example (CQRS on Kafka and MongoDB) the same way, then validates, traces and scores it.
 - `node scripts/measure.mjs` rewrites `docs/measurements.md`.
 
 ## Not yet
 
 Still out of scope: editing in the browser, multi-user presence (cursors, follow), the MCP App UI,
-CQRS, MongoDB, and reading resilience settings from code (Resilience4j, Play WS) into the
-reliability lens. The hooks are in place: presence events travel the same
+and the importers: reading resilience settings from code (Resilience4j, Play WS), handlers and
+sagas from an application, or collections and indexes from a live database. The hooks are in place: presence events travel the same
 `LiveChannel` as `model_highlight`, and the view already receives them. Ops are element-scoped and
 server-ordered, ready for multi-writer sync.
