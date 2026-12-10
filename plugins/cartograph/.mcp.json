@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "cartograph": {
+      "command": "node",
+      "args": ["--max-old-space-size=96", "${CLAUDE_PLUGIN_ROOT}/../../dist/cartograph.mjs"]
+    }
+  }
+}

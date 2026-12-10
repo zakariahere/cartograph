@@ -141,6 +141,25 @@ describe("workspace config", () => {
     }
   });
 
+  it("refuses to follow a symlinked folder out of the workspace", async () => {
+    const { mkdirSync, symlinkSync } = await import("node:fs");
+    const root = tmpRoot();
+    const outside = tmpRoot();
+    mkdirSync(join(root, "docs"));
+    symlinkSync(outside, join(root, "docs", "architecture"), "junction");
+    writeFileSync(join(root, "cartograph.json"), JSON.stringify({ addons: ["demo"] }));
+    await expect(Workspace.open(root, [boxes])).rejects.toThrow(/outside the workspace/);
+    // created after open: the write itself is checked too
+    const root2 = tmpRoot();
+    writeFileSync(join(root2, "cartograph.json"), JSON.stringify({ addons: ["demo"] }));
+    const ws = await Workspace.open(root2, [boxes]);
+    mkdirSync(join(root2, "docs"));
+    symlinkSync(outside, join(root2, "docs", "architecture"), "junction");
+    await expect(ws.commit("m", seed, "t")).rejects.toThrow(/outside the workspace/);
+    expect(readdirSync(outside)).toEqual([]);
+    expect(existsSync(join(root2, ".cartograph", "m.ops.jsonl"))).toBe(false);
+  });
+
   it("refuses unknown keys and unknown add-ons", async () => {
     const root = tmpRoot();
     writeFileSync(join(root, "cartograph.json"), JSON.stringify({ addons: ["nope"] }));

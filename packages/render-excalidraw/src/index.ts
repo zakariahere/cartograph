@@ -1,5 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { isAbsolute, relative, resolve } from "node:path";
 import {
   type Element,
   type Finding,
@@ -7,7 +6,7 @@ import {
   type Registry,
   type ToolSpec,
   OpError,
-  assertInsideRoot,
+  safeWriteFile,
   byKey,
   fmtValue,
   inScope,
@@ -342,10 +341,8 @@ export const exportTool: ToolSpec = {
       const back = relative(ws.root, target);
       if (isAbsolute(rel) || back.startsWith("..") || isAbsolute(back) || !target.endsWith(".excalidraw"))
         return { text: `path must be a .excalidraw file inside the workspace: ${rel}`, isError: true };
-      await assertInsideRoot(ws.root, target);
       const r = toExcalidraw(ws.registry, m, ws.registry.validate(m), scope);
-      await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, JSON.stringify(r.scene, null, 1) + "\n", "utf8");
+      await safeWriteFile(ws.root, target, JSON.stringify(r.scene, null, 1) + "\n");
       return { text: `wrote ${back.replaceAll("\\", "/")} · ${r.boxes} boxes · ${r.arrows} arrows · ${r.notes} notes` };
     } catch (e) {
       if (e instanceof OpError) return { text: e.message, isError: true };

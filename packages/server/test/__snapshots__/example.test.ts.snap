@@ -1,0 +1,44 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`example model (docs/architecture/shop.cg.jsonl) > model_get and kafka_check_ordering snapshots 1`] = `
+"orders topic @orders-domain p=3 rf=2 ~isr=1 ret=7d ~cleanup=delete key=orderId order=per-key ~critical=false cluster=main
+< consumes analytics consumer_group members=2
+< consumes billing consumer_group members=4 iso=read_committed commit=sync
+< produces order-svc producer "Order service" key=orderId"
+`;
+
+exports[`example model (docs/architecture/shop.cg.jsonl) > model_get and kafka_check_ordering snapshots 2`] = `
+"orders order=per-key key=orderId p=3
+verdict: writers keep per-key order; billing can process a key out of order after a failed record
+ok   order-svc key=orderId
+ok   analytics members=2 reads in partition order
+warn billing parks or skips failed records (DLQ): later records of that key overtake them
+note: adding partitions remaps keys; order breaks for keys in flight"
+`;
+
+exports[`example model (docs/architecture/shop.cg.jsonl) > model_outline snapshot 1`] = `
+"shop v26 · 13 elements · 9 edges
+[iot] "IoT"
+ connector: es-sink "Elasticsearch sink"
+ producer: iot-gw "IoT gateway"
+ topic: iot-telemetry
+[orders-domain] "Orders"
+ connector: debezium-orders "Debezium source (orders DB)"
+ producer: order-svc "Order service"
+ topic: db.orders "db.orders (CDC)", orders
+[payments-domain] "Payments"
+ consumer_group: billing
+ producer: payment-svc "Payment service"
+ topic: billing.dlq, payments
+[platform] "Platform"
+ cluster: main "Main cluster"
+ consumer_group: analytics"
+`;
+
+exports[`example model (docs/architecture/shop.cg.jsonl) > model_validate reports the planted problems 1`] = `
+"2 error · 2 warn · 0 info
+E kafka.critical-durability iot-gw: critical producer with acks=1: a leader failover silently drops acknowledged records fix: acks=all, enable.idempotence=true
+E kafka.txn-read-uncommitted analytics,payment-svc,payments: analytics reads payments with read_uncommitted while payment-svc writes it transactionally: aborted records get processed fix: isolation.level=read_committed on analytics
+W kafka.idle-members billing,orders: 4 members for 3 partition(s) of orders: 1 member(s) idle fix: members=3, or partitions>=4 if the throughput needs it
+W kafka.no-dlq analytics: no DLQ and no poison-message strategy: one bad record blocks its partition forever, or is lost fix: add a topic with dlq_for -> analytics, or set poison.strategy"
+`;

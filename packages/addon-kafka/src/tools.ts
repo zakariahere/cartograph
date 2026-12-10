@@ -15,6 +15,7 @@ export const checkOrdering = (m: Model, ctx: RuleCtx, topicId: string): string =
   const tp = ctx.props(t);
   const lines: string[] = [];
   const problems: string[] = [];
+  const readerRisks: string[] = [];
   const required = tp.ordering === "per-key";
 
   for (const w of writersOf(m, t.id)) {
@@ -47,15 +48,18 @@ export const checkOrdering = (m: Model, ctx: RuleCtx, topicId: string): string =
     const rp = ctx.props(r);
     const poison = rp["poison.strategy"];
     const dlq = dlqsOf(m, r.id).length > 0;
-    if (poison === "skip" || dlq || poison === "retry-then-dlq")
+    if (poison === "skip" || dlq || poison === "retry-then-dlq") {
+      readerRisks.push(r.id);
       lines.push(`warn ${r.id} parks or skips failed records (${dlq ? "DLQ" : `poison=${poison}`}): later records of that key overtake them`);
-    else lines.push(`ok   ${r.id} members=${rp.members} reads in partition order`);
+    } else lines.push(`ok   ${r.id} members=${rp.members} reads in partition order`);
   }
 
   const head = `${t.id} order=${tp.ordering} key=${tp.key ?? "-"} p=${tp.partitions}`;
   const verdict = problems.length
     ? `verdict: ${required ? "BROKEN" : "not guaranteed"} by ${problems.join(", ")}${required ? "" : " (ordering=none, so nobody relies on it)"}`
-    : `verdict: per-key order holds from writers to readers${required ? "" : " (not required: ordering=none)"}`;
+    : readerRisks.length
+      ? `verdict: writers keep per-key order; ${readerRisks.join(", ")} can process a key out of order after a failed record`
+      : `verdict: per-key order holds from writers to readers${required ? "" : " (not required: ordering=none)"}`;
   return [head, verdict, ...lines, `note: adding partitions remaps keys; order breaks for keys in flight`].join("\n");
 };
 

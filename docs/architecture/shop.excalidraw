@@ -1,0 +1,2240 @@
+{
+ "type": "excalidraw",
+ "version": 2,
+ "source": "https://github.com/cartograph",
+ "elements": [
+  {
+   "id": "title",
+   "type": "text",
+   "x": 0,
+   "y": -246,
+   "width": 419,
+   "height": 28,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 1646046990,
+   "version": 1,
+   "versionNonce": 1327272229,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "shop · v26 · 2 errors · 2 warnings",
+   "originalText": "shop · v26 · 2 errors · 2 warnings",
+   "fontSize": 22,
+   "fontFamily": 2,
+   "textAlign": "left",
+   "verticalAlign": "top",
+   "containerId": null,
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "el:analytics",
+   "type": "ellipse",
+   "x": 800,
+   "y": 411,
+   "width": 230,
+   "height": 96,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "#ffffff",
+   "fillStyle": "solid",
+   "strokeWidth": 2,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 2
+   },
+   "seed": 1858857171,
+   "version": 1,
+   "versionNonce": 2311852884,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "el:analytics:text",
+     "type": "text"
+    },
+    {
+     "id": "edge:analytics>kafka.consumes>orders",
+     "type": "arrow"
+    },
+    {
+     "id": "edge:analytics>kafka.consumes>payments",
+     "type": "arrow"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "customData": {
+    "cartograph": {
+     "id": "analytics",
+     "kind": "kafka.consumer_group"
+    }
+   }
+  },
+  {
+   "id": "el:analytics:text",
+   "type": "text",
+   "x": 848,
+   "y": 431,
+   "width": 134,
+   "height": 56,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 2446090468,
+   "version": 1,
+   "versionNonce": 2529978563,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "«consumer group»\nanalytics\nmembers=2",
+   "originalText": "«consumer group»\nanalytics\nmembers=2",
+   "fontSize": 15,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "el:analytics",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "note:analytics",
+   "type": "rectangle",
+   "x": 800,
+   "y": 517,
+   "width": 230,
+   "height": 183,
+   "angle": 0,
+   "strokeColor": "#bb3045",
+   "backgroundColor": "#fde8eb",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 3
+   },
+   "seed": 2620642472,
+   "version": 1,
+   "versionNonce": 2301867711,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "note:analytics:text",
+     "type": "text"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "customData": {
+    "cartograph": {
+     "findings": [
+      "kafka.txn-read-uncommitted",
+      "kafka.no-dlq"
+     ]
+    }
+   }
+  },
+  {
+   "id": "note:analytics:text",
+   "type": "text",
+   "x": 806,
+   "y": 527,
+   "width": 218,
+   "height": 163,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 223030357,
+   "version": 1,
+   "versionNonce": 4921310,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "ERROR analytics reads payments\nwith read_uncommitted while\npayment-svc writes it\ntransactionally: aborted\nrecords get processed\n\nWARN no DLQ and no\npoison-message strategy: one\nbad record blocks its partition\nforever, or is lost",
+   "originalText": "ERROR analytics reads payments\nwith read_uncommitted while\npayment-svc writes it\ntransactionally: aborted\nrecords get processed\n\nWARN no DLQ and no\npoison-message strategy: one\nbad record blocks its partition\nforever, or is lost",
+   "fontSize": 13,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "note:analytics",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "el:billing",
+   "type": "ellipse",
+   "x": 800,
+   "y": 196,
+   "width": 230,
+   "height": 96,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "#ffffff",
+   "fillStyle": "solid",
+   "strokeWidth": 2,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 2
+   },
+   "seed": 1686187362,
+   "version": 1,
+   "versionNonce": 1501633553,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "el:billing:text",
+     "type": "text"
+    },
+    {
+     "id": "edge:billing.dlq>kafka.dlq_for>billing",
+     "type": "arrow"
+    },
+    {
+     "id": "edge:billing>kafka.consumes>orders",
+     "type": "arrow"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "customData": {
+    "cartograph": {
+     "id": "billing",
+     "kind": "kafka.consumer_group"
+    }
+   }
+  },
+  {
+   "id": "el:billing:text",
+   "type": "text",
+   "x": 839,
+   "y": 207,
+   "width": 151,
+   "height": 75,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 1588983935,
+   "version": 1,
+   "versionNonce": 1907758696,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "«consumer group»\nbilling\nmembers=4\niso=read_committed",
+   "originalText": "«consumer group»\nbilling\nmembers=4\niso=read_committed",
+   "fontSize": 15,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "el:billing",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "note:billing",
+   "type": "rectangle",
+   "x": 800,
+   "y": 302,
+   "width": 230,
+   "height": 69,
+   "angle": 0,
+   "strokeColor": "#e8a33d",
+   "backgroundColor": "#fdf1dc",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 3
+   },
+   "seed": 3357623741,
+   "version": 1,
+   "versionNonce": 3407956598,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "note:billing:text",
+     "type": "text"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "customData": {
+    "cartograph": {
+     "findings": [
+      "kafka.idle-members"
+     ]
+    }
+   }
+  },
+  {
+   "id": "note:billing:text",
+   "type": "text",
+   "x": 824,
+   "y": 312,
+   "width": 182,
+   "height": 49,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 51742366,
+   "version": 1,
+   "versionNonce": 269851413,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "WARN 4 members for 3\npartition(s) of orders: 1\nmember(s) idle",
+   "originalText": "WARN 4 members for 3\npartition(s) of orders: 1\nmember(s) idle",
+   "fontSize": 13,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "note:billing",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "el:billing.dlq",
+   "type": "rectangle",
+   "x": 1200,
+   "y": 60,
+   "width": 230,
+   "height": 96,
+   "angle": 0,
+   "strokeColor": "#315cfd",
+   "backgroundColor": "#e3ecff",
+   "fillStyle": "solid",
+   "strokeWidth": 2,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 3
+   },
+   "seed": 4019156785,
+   "version": 1,
+   "versionNonce": 4203710594,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "el:billing.dlq:text",
+     "type": "text"
+    },
+    {
+     "id": "edge:billing.dlq>kafka.dlq_for>billing",
+     "type": "arrow"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "customData": {
+    "cartograph": {
+     "id": "billing.dlq",
+     "kind": "kafka.topic"
+    }
+   }
+  },
+  {
+   "id": "el:billing.dlq:text",
+   "type": "text",
+   "x": 1223,
+   "y": 80,
+   "width": 185,
+   "height": 56,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 266494674,
+   "version": 1,
+   "versionNonce": 618824673,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "«topic»\nbilling.dlq\np=1 rf=3 isr=2 ret=30d",
+   "originalText": "«topic»\nbilling.dlq\np=1 rf=3 isr=2 ret=30d",
+   "fontSize": 15,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "el:billing.dlq",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "el:db.orders",
+   "type": "rectangle",
+   "x": 400,
+   "y": 196,
+   "width": 230,
+   "height": 96,
+   "angle": 0,
+   "strokeColor": "#315cfd",
+   "backgroundColor": "#e3ecff",
+   "fillStyle": "solid",
+   "strokeWidth": 2,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 3
+   },
+   "seed": 1672742328,
+   "version": 1,
+   "versionNonce": 1890851375,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "el:db.orders:text",
+     "type": "text"
+    },
+    {
+     "id": "edge:debezium-orders>kafka.produces>db.orders",
+     "type": "arrow"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "customData": {
+    "cartograph": {
+     "id": "db.orders",
+     "kind": "kafka.topic"
+    }
+   }
+  },
+  {
+   "id": "el:db.orders:text",
+   "type": "text",
+   "x": 406,
+   "y": 216,
+   "width": 218,
+   "height": 56,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 2930085829,
+   "version": 1,
+   "versionNonce": 3248860590,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "«topic»\ndb.orders (CDC)\np=3 rf=3 isr=2 cleanup=compact",
+   "originalText": "«topic»\ndb.orders (CDC)\np=3 rf=3 isr=2 cleanup=compact",
+   "fontSize": 15,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "el:db.orders",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "el:debezium-orders",
+   "type": "rectangle",
+   "x": 0,
+   "y": 291,
+   "width": 230,
+   "height": 96,
+   "angle": 0,
+   "strokeColor": "#5d6b82",
+   "backgroundColor": "#f5f7fb",
+   "fillStyle": "solid",
+   "strokeWidth": 2,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 3
+   },
+   "seed": 1059506716,
+   "version": 1,
+   "versionNonce": 874952907,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "el:debezium-orders:text",
+     "type": "text"
+    },
+    {
+     "id": "edge:debezium-orders>kafka.produces>db.orders",
+     "type": "arrow"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "customData": {
+    "cartograph": {
+     "id": "debezium-orders",
+     "kind": "kafka.connector"
+    }
+   }
+  },
+  {
+   "id": "el:debezium-orders:text",
+   "type": "text",
+   "x": 6,
+   "y": 311,
+   "width": 218,
+   "height": 56,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 760598089,
+   "version": 1,
+   "versionNonce": 676709994,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "«connector»\nDebezium source (orders DB)\ntype=source",
+   "originalText": "«connector»\nDebezium source (orders DB)\ntype=source",
+   "fontSize": 15,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "el:debezium-orders",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "el:es-sink",
+   "type": "rectangle",
+   "x": 800,
+   "y": 60,
+   "width": 230,
+   "height": 96,
+   "angle": 0,
+   "strokeColor": "#5d6b82",
+   "backgroundColor": "#f5f7fb",
+   "fillStyle": "solid",
+   "strokeWidth": 2,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 3
+   },
+   "seed": 4203316707,
+   "version": 1,
+   "versionNonce": 4119428612,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "el:es-sink:text",
+     "type": "text"
+    },
+    {
+     "id": "edge:es-sink>kafka.consumes>iot-telemetry",
+     "type": "arrow"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "customData": {
+    "cartograph": {
+     "id": "es-sink",
+     "kind": "kafka.connector"
+    }
+   }
+  },
+  {
+   "id": "el:es-sink:text",
+   "type": "text",
+   "x": 839,
+   "y": 80,
+   "width": 151,
+   "height": 56,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 1075488660,
+   "version": 1,
+   "versionNonce": 622492947,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "«connector»\nElasticsearch sink\ntype=sink tasks=3",
+   "originalText": "«connector»\nElasticsearch sink\ntype=sink tasks=3",
+   "fontSize": 15,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "el:es-sink",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "el:iot-gw",
+   "type": "rectangle",
+   "x": 0,
+   "y": 60,
+   "width": 230,
+   "height": 96,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "#ffffff",
+   "fillStyle": "solid",
+   "strokeWidth": 2,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 3
+   },
+   "seed": 1533002600,
+   "version": 1,
+   "versionNonce": 1214227839,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "el:iot-gw:text",
+     "type": "text"
+    },
+    {
+     "id": "edge:iot-gw>kafka.produces>iot-telemetry",
+     "type": "arrow"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "customData": {
+    "cartograph": {
+     "id": "iot-gw",
+     "kind": "kafka.producer"
+    }
+   }
+  },
+  {
+   "id": "el:iot-gw:text",
+   "type": "text",
+   "x": 31,
+   "y": 71,
+   "width": 168,
+   "height": 75,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 517819541,
+   "version": 1,
+   "versionNonce": 299710494,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "«producer»\nIoT gateway\nacks=1 critical=true\nkey=deviceId",
+   "originalText": "«producer»\nIoT gateway\nacks=1 critical=true\nkey=deviceId",
+   "fontSize": 15,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "el:iot-gw",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "note:iot-gw",
+   "type": "rectangle",
+   "x": 0,
+   "y": 166,
+   "width": 230,
+   "height": 85,
+   "angle": 0,
+   "strokeColor": "#bb3045",
+   "backgroundColor": "#fde8eb",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 3
+   },
+   "seed": 2322893949,
+   "version": 1,
+   "versionNonce": 2373226806,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "note:iot-gw:text",
+     "type": "text"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "customData": {
+    "cartograph": {
+     "findings": [
+      "kafka.critical-durability"
+     ]
+    }
+   }
+  },
+  {
+   "id": "note:iot-gw:text",
+   "type": "text",
+   "x": 13,
+   "y": 176,
+   "width": 204,
+   "height": 65,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 1754071262,
+   "version": 1,
+   "versionNonce": 1972180309,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "ERROR critical producer with\nacks=1: a leader failover\nsilently drops acknowledged\nrecords",
+   "originalText": "ERROR critical producer with\nacks=1: a leader failover\nsilently drops acknowledged\nrecords",
+   "fontSize": 13,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "note:iot-gw",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "el:iot-telemetry",
+   "type": "rectangle",
+   "x": 400,
+   "y": 60,
+   "width": 230,
+   "height": 96,
+   "angle": 0,
+   "strokeColor": "#315cfd",
+   "backgroundColor": "#e3ecff",
+   "fillStyle": "solid",
+   "strokeWidth": 2,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 3
+   },
+   "seed": 2312647681,
+   "version": 1,
+   "versionNonce": 1960317682,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "el:iot-telemetry:text",
+     "type": "text"
+    },
+    {
+     "id": "edge:es-sink>kafka.consumes>iot-telemetry",
+     "type": "arrow"
+    },
+    {
+     "id": "edge:iot-gw>kafka.produces>iot-telemetry",
+     "type": "arrow"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "customData": {
+    "cartograph": {
+     "id": "iot-telemetry",
+     "kind": "kafka.topic"
+    }
+   }
+  },
+  {
+   "id": "el:iot-telemetry:text",
+   "type": "text",
+   "x": 406,
+   "y": 80,
+   "width": 218,
+   "height": 56,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 4243308162,
+   "version": 1,
+   "versionNonce": 4058754353,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "«topic»\niot-telemetry\np=12 rf=3 isr=2 key=deviceId",
+   "originalText": "«topic»\niot-telemetry\np=12 rf=3 isr=2 key=deviceId",
+   "fontSize": 15,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "el:iot-telemetry",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "el:main",
+   "type": "rectangle",
+   "x": 0,
+   "y": -176,
+   "width": 230,
+   "height": 96,
+   "angle": 0,
+   "strokeColor": "#4b6080",
+   "backgroundColor": "#edf1f8",
+   "fillStyle": "solid",
+   "strokeWidth": 2,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 3
+   },
+   "seed": 1183322240,
+   "version": 1,
+   "versionNonce": 1669873191,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "el:main:text",
+     "type": "text"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "customData": {
+    "cartograph": {
+     "id": "main",
+     "kind": "kafka.cluster"
+    }
+   }
+  },
+  {
+   "id": "el:main:text",
+   "type": "text",
+   "x": 27,
+   "y": -165,
+   "width": 176,
+   "height": 75,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 2921941821,
+   "version": 1,
+   "versionNonce": 2972274678,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "«cluster»\nMain cluster\nbrokers=3\nprovider=self-managed",
+   "originalText": "«cluster»\nMain cluster\nbrokers=3\nprovider=self-managed",
+   "fontSize": 15,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "el:main",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "el:order-svc",
+   "type": "rectangle",
+   "x": 0,
+   "y": 427,
+   "width": 230,
+   "height": 96,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "#ffffff",
+   "fillStyle": "solid",
+   "strokeWidth": 2,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 3
+   },
+   "seed": 1673854818,
+   "version": 1,
+   "versionNonce": 1489301009,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "el:order-svc:text",
+     "type": "text"
+    },
+    {
+     "id": "edge:order-svc>kafka.produces>orders",
+     "type": "arrow"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "customData": {
+    "cartograph": {
+     "id": "order-svc",
+     "kind": "kafka.producer"
+    }
+   }
+  },
+  {
+   "id": "el:order-svc:text",
+   "type": "text",
+   "x": 60,
+   "y": 447,
+   "width": 109,
+   "height": 56,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 2627530367,
+   "version": 1,
+   "versionNonce": 2946305128,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "«producer»\nOrder service\nkey=orderId",
+   "originalText": "«producer»\nOrder service\nkey=orderId",
+   "fontSize": 15,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "el:order-svc",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "el:orders",
+   "type": "rectangle",
+   "x": 400,
+   "y": 332,
+   "width": 230,
+   "height": 96,
+   "angle": 0,
+   "strokeColor": "#315cfd",
+   "backgroundColor": "#e3ecff",
+   "fillStyle": "solid",
+   "strokeWidth": 2,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 3
+   },
+   "seed": 2763796832,
+   "version": 1,
+   "versionNonce": 3250347783,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "el:orders:text",
+     "type": "text"
+    },
+    {
+     "id": "edge:analytics>kafka.consumes>orders",
+     "type": "arrow"
+    },
+    {
+     "id": "edge:billing>kafka.consumes>orders",
+     "type": "arrow"
+    },
+    {
+     "id": "edge:order-svc>kafka.produces>orders",
+     "type": "arrow"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "customData": {
+    "cartograph": {
+     "id": "orders",
+     "kind": "kafka.topic"
+    }
+   }
+  },
+  {
+   "id": "el:orders:text",
+   "type": "text",
+   "x": 431,
+   "y": 343,
+   "width": 168,
+   "height": 75,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 3285057693,
+   "version": 1,
+   "versionNonce": 3335390550,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "«topic»\norders\np=3 rf=2 key=orderId\norder=per-key",
+   "originalText": "«topic»\norders\np=3 rf=2 key=orderId\norder=per-key",
+   "fontSize": 15,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "el:orders",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "el:payment-svc",
+   "type": "rectangle",
+   "x": 0,
+   "y": 563,
+   "width": 230,
+   "height": 96,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "#ffffff",
+   "fillStyle": "solid",
+   "strokeWidth": 2,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 3
+   },
+   "seed": 739138476,
+   "version": 1,
+   "versionNonce": 1091468475,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "el:payment-svc:text",
+     "type": "text"
+    },
+    {
+     "id": "edge:payment-svc>kafka.produces>payments",
+     "type": "arrow"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "customData": {
+    "cartograph": {
+     "id": "payment-svc",
+     "kind": "kafka.producer"
+    }
+   }
+  },
+  {
+   "id": "el:payment-svc:text",
+   "type": "text",
+   "x": 39,
+   "y": 574,
+   "width": 151,
+   "height": 75,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 1160872953,
+   "version": 1,
+   "versionNonce": 1613868666,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "«producer»\nPayment service\ntxn=payment-svc-tx\nkey=paymentId",
+   "originalText": "«producer»\nPayment service\ntxn=payment-svc-tx\nkey=paymentId",
+   "fontSize": 15,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "el:payment-svc",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "el:payments",
+   "type": "rectangle",
+   "x": 400,
+   "y": 468,
+   "width": 230,
+   "height": 96,
+   "angle": 0,
+   "strokeColor": "#315cfd",
+   "backgroundColor": "#e3ecff",
+   "fillStyle": "solid",
+   "strokeWidth": 2,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 3
+   },
+   "seed": 2963843246,
+   "version": 1,
+   "versionNonce": 2645068485,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "el:payments:text",
+     "type": "text"
+    },
+    {
+     "id": "edge:analytics>kafka.consumes>payments",
+     "type": "arrow"
+    },
+    {
+     "id": "edge:payment-svc>kafka.produces>payments",
+     "type": "arrow"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "customData": {
+    "cartograph": {
+     "id": "payments",
+     "kind": "kafka.topic"
+    }
+   }
+  },
+  {
+   "id": "el:payments:text",
+   "type": "text",
+   "x": 406,
+   "y": 488,
+   "width": 218,
+   "height": 56,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 2856016315,
+   "version": 1,
+   "versionNonce": 2503686316,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "«topic»\npayments\np=6 rf=3 isr=2 key=paymentId",
+   "originalText": "«topic»\npayments\np=6 rf=3 isr=2 key=paymentId",
+   "fontSize": 15,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "el:payments",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "edge:analytics>kafka.consumes>orders",
+   "type": "arrow",
+   "x": 630,
+   "y": 380,
+   "width": 170,
+   "height": 79,
+   "angle": 0,
+   "strokeColor": "#5d6b82",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1.5,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 2
+   },
+   "seed": 3963938983,
+   "version": 1,
+   "versionNonce": 3477388032,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "edge:analytics>kafka.consumes>orders:text",
+     "type": "text"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     170,
+     79
+    ]
+   ],
+   "lastCommittedPoint": null,
+   "startBinding": {
+    "elementId": "el:orders",
+    "focus": 0,
+    "gap": 4
+   },
+   "endBinding": {
+    "elementId": "el:analytics",
+    "focus": 0,
+    "gap": 4
+   },
+   "startArrowhead": null,
+   "endArrowhead": "arrow",
+   "elbowed": false,
+   "customData": {
+    "cartograph": {
+     "id": "analytics>kafka.consumes>orders",
+     "kind": "kafka.consumes"
+    }
+   }
+  },
+  {
+   "id": "edge:analytics>kafka.consumes>orders:text",
+   "type": "text",
+   "x": 687,
+   "y": 411,
+   "width": 56,
+   "height": 16,
+   "angle": 0,
+   "strokeColor": "#5d6b82",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 1710036344,
+   "version": 1,
+   "versionNonce": 1928145391,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "consumes",
+   "originalText": "consumes",
+   "fontSize": 12,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "edge:analytics>kafka.consumes>orders",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "edge:analytics>kafka.consumes>payments",
+   "type": "arrow",
+   "x": 630,
+   "y": 516,
+   "width": 170,
+   "height": 57,
+   "angle": 0,
+   "strokeColor": "#5d6b82",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1.5,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 2
+   },
+   "seed": 4218780105,
+   "version": 1,
+   "versionNonce": 4134892010,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "edge:analytics>kafka.consumes>payments:text",
+     "type": "text"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     170,
+     -57
+    ]
+   ],
+   "lastCommittedPoint": null,
+   "startBinding": {
+    "elementId": "el:payments",
+    "focus": 0,
+    "gap": 4
+   },
+   "endBinding": {
+    "elementId": "el:analytics",
+    "focus": 0,
+    "gap": 4
+   },
+   "startArrowhead": null,
+   "endArrowhead": "arrow",
+   "elbowed": false,
+   "customData": {
+    "cartograph": {
+     "id": "analytics>kafka.consumes>payments",
+     "kind": "kafka.consumes"
+    }
+   }
+  },
+  {
+   "id": "edge:analytics>kafka.consumes>payments:text",
+   "type": "text",
+   "x": 687,
+   "y": 479,
+   "width": 56,
+   "height": 16,
+   "angle": 0,
+   "strokeColor": "#5d6b82",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 229060954,
+   "version": 1,
+   "versionNonce": 4071032537,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "consumes",
+   "originalText": "consumes",
+   "fontSize": 12,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "edge:analytics>kafka.consumes>payments",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "edge:billing.dlq>kafka.dlq_for>billing",
+   "type": "arrow",
+   "x": 1030,
+   "y": 244,
+   "width": 170,
+   "height": 136,
+   "angle": 0,
+   "strokeColor": "#5d6b82",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1.5,
+   "strokeStyle": "dashed",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 2
+   },
+   "seed": 810762741,
+   "version": 1,
+   "versionNonce": 592653694,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "edge:billing.dlq>kafka.dlq_for>billing:text",
+     "type": "text"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     170,
+     -136
+    ]
+   ],
+   "lastCommittedPoint": null,
+   "startBinding": {
+    "elementId": "el:billing",
+    "focus": 0,
+    "gap": 4
+   },
+   "endBinding": {
+    "elementId": "el:billing.dlq",
+    "focus": 0,
+    "gap": 4
+   },
+   "startArrowhead": null,
+   "endArrowhead": "arrow",
+   "elbowed": false,
+   "customData": {
+    "cartograph": {
+     "id": "billing.dlq>kafka.dlq_for>billing",
+     "kind": "kafka.dlq_for"
+    }
+   }
+  },
+  {
+   "id": "edge:billing.dlq>kafka.dlq_for>billing:text",
+   "type": "text",
+   "x": 1105,
+   "y": 168,
+   "width": 21,
+   "height": 16,
+   "angle": 0,
+   "strokeColor": "#5d6b82",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 2837913830,
+   "version": 1,
+   "versionNonce": 3324464781,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "DLQ",
+   "originalText": "DLQ",
+   "fontSize": 12,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "edge:billing.dlq>kafka.dlq_for>billing",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "edge:billing>kafka.consumes>orders",
+   "type": "arrow",
+   "x": 630,
+   "y": 380,
+   "width": 170,
+   "height": 136,
+   "angle": 0,
+   "strokeColor": "#5d6b82",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1.5,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 2
+   },
+   "seed": 3516849810,
+   "version": 1,
+   "versionNonce": 3869179809,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "edge:billing>kafka.consumes>orders:text",
+     "type": "text"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     170,
+     -136
+    ]
+   ],
+   "lastCommittedPoint": null,
+   "startBinding": {
+    "elementId": "el:orders",
+    "focus": 0,
+    "gap": 4
+   },
+   "endBinding": {
+    "elementId": "el:billing",
+    "focus": 0,
+    "gap": 4
+   },
+   "startArrowhead": null,
+   "endArrowhead": "arrow",
+   "elbowed": false,
+   "customData": {
+    "cartograph": {
+     "id": "billing>kafka.consumes>orders",
+     "kind": "kafka.consumes"
+    }
+   }
+  },
+  {
+   "id": "edge:billing>kafka.consumes>orders:text",
+   "type": "text",
+   "x": 687,
+   "y": 304,
+   "width": 56,
+   "height": 16,
+   "angle": 0,
+   "strokeColor": "#5d6b82",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 641747471,
+   "version": 1,
+   "versionNonce": 423638424,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "consumes",
+   "originalText": "consumes",
+   "fontSize": 12,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "edge:billing>kafka.consumes>orders",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "edge:debezium-orders>kafka.produces>db.orders",
+   "type": "arrow",
+   "x": 230,
+   "y": 339,
+   "width": 170,
+   "height": 95,
+   "angle": 0,
+   "strokeColor": "#5d6b82",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1.5,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 2
+   },
+   "seed": 2789877094,
+   "version": 1,
+   "versionNonce": 3276428045,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "edge:debezium-orders>kafka.produces>db.orders:text",
+     "type": "text"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     170,
+     -95
+    ]
+   ],
+   "lastCommittedPoint": null,
+   "startBinding": {
+    "elementId": "el:debezium-orders",
+    "focus": 0,
+    "gap": 4
+   },
+   "endBinding": {
+    "elementId": "el:db.orders",
+    "focus": 0,
+    "gap": 4
+   },
+   "startArrowhead": null,
+   "endArrowhead": "arrow",
+   "elbowed": false,
+   "customData": {
+    "cartograph": {
+     "id": "debezium-orders>kafka.produces>db.orders",
+     "kind": "kafka.produces"
+    }
+   }
+  },
+  {
+   "id": "edge:debezium-orders>kafka.produces>db.orders:text",
+   "type": "text",
+   "x": 287,
+   "y": 284,
+   "width": 56,
+   "height": 16,
+   "angle": 0,
+   "strokeColor": "#5d6b82",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 1478871043,
+   "version": 1,
+   "versionNonce": 1394982948,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "produces",
+   "originalText": "produces",
+   "fontSize": 12,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "edge:debezium-orders>kafka.produces>db.orders",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "edge:es-sink>kafka.consumes>iot-telemetry",
+   "type": "arrow",
+   "x": 630,
+   "y": 108,
+   "width": 170,
+   "height": 0,
+   "angle": 0,
+   "strokeColor": "#5d6b82",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1.5,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 2
+   },
+   "seed": 1715920032,
+   "version": 1,
+   "versionNonce": 2202470983,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "edge:es-sink>kafka.consumes>iot-telemetry:text",
+     "type": "text"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     170,
+     0
+    ]
+   ],
+   "lastCommittedPoint": null,
+   "startBinding": {
+    "elementId": "el:iot-telemetry",
+    "focus": 0,
+    "gap": 4
+   },
+   "endBinding": {
+    "elementId": "el:es-sink",
+    "focus": 0,
+    "gap": 4
+   },
+   "startArrowhead": null,
+   "endArrowhead": "arrow",
+   "elbowed": false,
+   "customData": {
+    "cartograph": {
+     "id": "es-sink>kafka.consumes>iot-telemetry",
+     "kind": "kafka.consumes"
+    }
+   }
+  },
+  {
+   "id": "edge:es-sink>kafka.consumes>iot-telemetry:text",
+   "type": "text",
+   "x": 687,
+   "y": 100,
+   "width": 56,
+   "height": 16,
+   "angle": 0,
+   "strokeColor": "#5d6b82",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 3821875805,
+   "version": 1,
+   "versionNonce": 3872208662,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "consumes",
+   "originalText": "consumes",
+   "fontSize": 12,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "edge:es-sink>kafka.consumes>iot-telemetry",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "edge:iot-gw>kafka.produces>iot-telemetry",
+   "type": "arrow",
+   "x": 230,
+   "y": 108,
+   "width": 170,
+   "height": 0,
+   "angle": 0,
+   "strokeColor": "#5d6b82",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1.5,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 2
+   },
+   "seed": 128449587,
+   "version": 1,
+   "versionNonce": 581445300,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "edge:iot-gw>kafka.produces>iot-telemetry:text",
+     "type": "text"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     170,
+     0
+    ]
+   ],
+   "lastCommittedPoint": null,
+   "startBinding": {
+    "elementId": "el:iot-gw",
+    "focus": 0,
+    "gap": 4
+   },
+   "endBinding": {
+    "elementId": "el:iot-telemetry",
+    "focus": 0,
+    "gap": 4
+   },
+   "startArrowhead": null,
+   "endArrowhead": "arrow",
+   "elbowed": false,
+   "customData": {
+    "cartograph": {
+     "id": "iot-gw>kafka.produces>iot-telemetry",
+     "kind": "kafka.produces"
+    }
+   }
+  },
+  {
+   "id": "edge:iot-gw>kafka.produces>iot-telemetry:text",
+   "type": "text",
+   "x": 287,
+   "y": 100,
+   "width": 56,
+   "height": 16,
+   "angle": 0,
+   "strokeColor": "#5d6b82",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 1201343684,
+   "version": 1,
+   "versionNonce": 1285231779,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "produces",
+   "originalText": "produces",
+   "fontSize": 12,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "edge:iot-gw>kafka.produces>iot-telemetry",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "edge:order-svc>kafka.produces>orders",
+   "type": "arrow",
+   "x": 230,
+   "y": 475,
+   "width": 170,
+   "height": 95,
+   "angle": 0,
+   "strokeColor": "#5d6b82",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1.5,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 2
+   },
+   "seed": 187318240,
+   "version": 1,
+   "versionNonce": 673869191,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "edge:order-svc>kafka.produces>orders:text",
+     "type": "text"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     170,
+     -95
+    ]
+   ],
+   "lastCommittedPoint": null,
+   "startBinding": {
+    "elementId": "el:order-svc",
+    "focus": 0,
+    "gap": 4
+   },
+   "endBinding": {
+    "elementId": "el:orders",
+    "focus": 0,
+    "gap": 4
+   },
+   "startArrowhead": null,
+   "endArrowhead": "arrow",
+   "elbowed": false,
+   "customData": {
+    "cartograph": {
+     "id": "order-svc>kafka.produces>orders",
+     "kind": "kafka.produces"
+    }
+   }
+  },
+  {
+   "id": "edge:order-svc>kafka.produces>orders:text",
+   "type": "text",
+   "x": 287,
+   "y": 420,
+   "width": 56,
+   "height": 16,
+   "angle": 0,
+   "strokeColor": "#5d6b82",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 3307768861,
+   "version": 1,
+   "versionNonce": 3358101718,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "produces",
+   "originalText": "produces",
+   "fontSize": 12,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "edge:order-svc>kafka.produces>orders",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "edge:payment-svc>kafka.produces>payments",
+   "type": "arrow",
+   "x": 230,
+   "y": 611,
+   "width": 170,
+   "height": 95,
+   "angle": 0,
+   "strokeColor": "#5d6b82",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1.5,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 2
+   },
+   "seed": 325643232,
+   "version": 1,
+   "versionNonce": 812194183,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "edge:payment-svc>kafka.produces>payments:text",
+     "type": "text"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     170,
+     -95
+    ]
+   ],
+   "lastCommittedPoint": null,
+   "startBinding": {
+    "elementId": "el:payment-svc",
+    "focus": 0,
+    "gap": 4
+   },
+   "endBinding": {
+    "elementId": "el:payments",
+    "focus": 0,
+    "gap": 4
+   },
+   "startArrowhead": null,
+   "endArrowhead": "arrow",
+   "elbowed": false,
+   "customData": {
+    "cartograph": {
+     "id": "payment-svc>kafka.produces>payments",
+     "kind": "kafka.produces"
+    }
+   }
+  },
+  {
+   "id": "edge:payment-svc>kafka.produces>payments:text",
+   "type": "text",
+   "x": 287,
+   "y": 556,
+   "width": 56,
+   "height": 16,
+   "angle": 0,
+   "strokeColor": "#5d6b82",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 2727972893,
+   "version": 1,
+   "versionNonce": 2778305750,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "produces",
+   "originalText": "produces",
+   "fontSize": 12,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "edge:payment-svc>kafka.produces>payments",
+   "autoResize": true,
+   "lineHeight": 1.25
+  }
+ ],
+ "appState": {
+  "viewBackgroundColor": "#f5f7fb",
+  "gridSize": null
+ },
+ "files": {}
+}

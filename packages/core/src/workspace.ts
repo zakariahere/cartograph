@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { appendFile, mkdir, readFile, readdir, realpath, rename, writeFile } from "node:fs/promises";
+import { appendFile, lstat, mkdir, readFile, readdir, realpath, rename, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import type { AddOn } from "./addon.ts";
@@ -50,19 +50,56 @@ export const readConfig = async (root: string): Promise<WorkspaceConfig> => {
 };
 
 /**
- * Throws unless `target` stays under `root` once symlinks are resolved. A path that does not
- * exist yet is judged by its deepest existing ancestor, so a symlinked parent cannot escape either.
+ * Throws unless `target` stays under `root` once symlinks are resolved. Walks every path
+ * component with lstat: a symlink anywhere (dangling ones included) must resolve inside the root.
  */
 export const assertInsideRoot = async (root: string, target: string): Promise<void> => {
   const realRoot = await realpath(root);
-  let probe = resolve(target);
-  while (!existsSync(probe)) {
-    const up = dirname(probe);
-    if (up === probe) break;
-    probe = up;
+  const abs = resolve(target);
+  const outside = (p: string) => {
+    const rel = relative(realRoot, p);
+    return rel.startsWith("..") || isAbsolute(rel);
+  };
+  const lexical = relative(resolve(root), abs);
+  if (lexical.startsWith("..") || isAbsolute(lexical)) throw new Error(`refusing to write outside the workspace: ${target}`);
+  let cur = resolve(root);
+  for (const part of lexical.split(/[\\/]/).filter(Boolean)) {
+    cur = join(cur, part);
+    let st;
+    try {
+      st = await lstat(cur);
+    } catch {
+      return; // the rest does not exist yet: mkdir will create plain folders under a checked parent
+    }
+    if (st.isSymbolicLink()) {
+      let real: string;
+      try {
+        real = await realpath(cur);
+      } catch {
+        throw new Error(`refusing to write through a dangling symlink: ${cur}`);
+      }
+      if (outside(real)) throw new Error(`refusing to write outside the workspace: ${cur} -> ${real}`);
+    }
   }
-  const rel = relative(realRoot, await realpath(probe));
-  if (rel.startsWith("..") || isAbsolute(rel)) throw new Error(`refusing to write outside the workspace: ${target}`);
+};
+
+/** Writes a whole file: checked path, then an exclusive temp file renamed over the target. */
+export const safeWriteFile = async (root: string, target: string, content: string): Promise<void> => {
+  await assertInsideRoot(root, target);
+  await mkdir(dirname(target), { recursive: true });
+  await assertInsideRoot(root, target);
+  const tmp = `${target}.${randomUUID().slice(0, 8)}.tmp`;
+  await writeFile(tmp, content, { encoding: "utf8", flag: "wx" });
+  await rename(tmp, target);
+};
+
+/** Appends to a file that must not be a symlink. */
+const safeAppend = async (root: string, target: string, content: string): Promise<void> => {
+  await assertInsideRoot(root, target);
+  await mkdir(dirname(target), { recursive: true });
+  await assertInsideRoot(root, target);
+  if (existsSync(target) && (await lstat(target)).isSymbolicLink()) throw new Error(`refusing to append through a symlink: ${target}`);
+  await appendFile(target, content, "utf8");
 };
 
 export type CommitResult =
@@ -232,9 +269,10 @@ export class Workspace {
     }));
     const model: Model = { ...m, version: version + ops.length };
 
+    // check both targets before touching either, so a refused write leaves log and snapshot in step
     await assertInsideRoot(this.root, this.logPath(name));
-    await mkdir(join(this.root, this.config.opLog), { recursive: true });
-    await appendFile(this.logPath(name), envelopes.map((e) => serializeEnvelope(e) + "\n").join(""), "utf8");
+    if (persistSnapshot) await assertInsideRoot(this.root, this.snapshotPath(name));
+    await safeAppend(this.root, this.logPath(name), envelopes.map((e) => serializeEnvelope(e) + "\n").join(""));
     // Reconciling on load records the drift in the log but leaves the file as the user wrote it.
     if (persistSnapshot) await this.writeSnapshot(model);
     this.loaded.set(name, { model, log: [...cur.log, ...envelopes] });
@@ -242,12 +280,7 @@ export class Workspace {
   }
 
   private async writeSnapshot(m: Model): Promise<void> {
-    const p = this.snapshotPath(m.name);
-    await assertInsideRoot(this.root, p);
-    await mkdir(join(this.root, this.config.models), { recursive: true });
-    const tmp = `${p}.tmp`;
-    await writeFile(tmp, serializeModel(m), "utf8");
-    await rename(tmp, p);
+    await safeWriteFile(this.root, this.snapshotPath(m.name), serializeModel(m));
   }
 
   /** Hook for Claude pointing at elements while it explains. Live-only, never saved. */

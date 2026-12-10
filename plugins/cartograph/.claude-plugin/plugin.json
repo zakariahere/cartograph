@@ -1,0 +1,5 @@
+{
+  "name": "cartograph",
+  "version": "0.1.0",
+  "description": "Cartograph design models for Claude Code: the MCP server (tools give ability) plus one skill per add-on (skills give judgment). Skeleton in phase 1."
+}
