@@ -1,0 +1,36 @@
+import type { AddOn, RenderHints } from "@cartograph/core";
+import { K, edgeTypes, elementTypes } from "./kinds.ts";
+import { rules } from "./rules.ts";
+import { tools } from "./tools.ts";
+
+export { K } from "./kinds.ts";
+export { checkOrdering } from "./tools.ts";
+
+/** Colours from the zakaria.lu palette: graphite, cloud, electric blue, ice, amber for retries. */
+const render: RenderHints = {
+  kinds: {
+    [K.cluster]: { shape: "rectangle", fill: "#edf1f8", stroke: "#4b6080", label: "cluster" },
+    [K.topic]: { shape: "rectangle", fill: "#e3ecff", stroke: "#315cfd", label: "topic" },
+    [K.producer]: { shape: "rectangle", fill: "#ffffff", stroke: "#0b1018", label: "producer" },
+    [K.group]: { shape: "ellipse", fill: "#ffffff", stroke: "#0b1018", label: "consumer group" },
+    [K.connector]: { shape: "rectangle", fill: "#f5f7fb", stroke: "#5d6b82", label: "connector" },
+    [K.streams]: { shape: "diamond", fill: "#f1efff", stroke: "#a79cff", label: "streams app" },
+  },
+  edges: {
+    [K.produces]: { label: "produces" },
+    [K.consumes]: { label: "consumes", reverse: true },
+    [K.dlqFor]: { label: "DLQ", reverse: true, dashed: true },
+  },
+};
+
+export const kafka: AddOn = {
+  id: "kafka",
+  doc: "Kafka topology: clusters, topics, producers, consumer groups, connectors and Streams apps, with durability, ordering and failure-handling rules.",
+  elementTypes,
+  edgeTypes,
+  rules,
+  tools,
+  render,
+  importers: [],
+  exporters: [],
+};

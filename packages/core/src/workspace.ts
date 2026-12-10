@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { appendFile, mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, readdir, realpath, rename, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import type { AddOn } from "./addon.ts";
@@ -84,6 +84,14 @@ export class Workspace {
       if (!a) throw new Error(`${CONFIG_FILE}: unknown add-on "${id}". Available: ${[...byId.keys()].join(", ")}`);
       return a;
     });
+    // A symlinked folder in a cloned repo must not lead writes outside the workspace.
+    const realRoot = await realpath(abs);
+    for (const [field, dir] of [["models", config.models], ["opLog", config.opLog]] as const) {
+      const p = join(abs, dir);
+      if (!existsSync(p)) continue;
+      const rel = relative(realRoot, await realpath(p));
+      if (rel.startsWith("..") || isAbsolute(rel)) throw new Error(`${CONFIG_FILE}: "${field}" resolves outside the workspace (symlink?)`);
+    }
     return new Workspace(abs, config, new Registry(enabled), live);
   }
 

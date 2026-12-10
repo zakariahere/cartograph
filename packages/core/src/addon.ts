@@ -90,8 +90,6 @@ export interface KindStyle {
   readonly stroke?: string;
   /** Short label shown above the name, e.g. "topic". Defaults to the kind without its namespace. */
   readonly label?: string;
-  /** Layout column hint for renderers that lay out in columns (lower = further left). */
-  readonly column?: number;
 }
 
 export interface EdgeStyle {
