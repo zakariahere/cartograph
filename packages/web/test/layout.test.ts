@@ -1,0 +1,64 @@
+import { join } from "node:path";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { Workspace } from "@cartograph/core";
+import { kafka } from "@cartograph/addon-kafka";
+import { describe, expect, it } from "vitest";
+import { tmpRoot } from "../../core/test/fixtures.ts";
+import { NODE_H, NODE_W, type Layout, layout, layoutFor, visibleSet } from "../app/layout.ts";
+import { toModelView } from "../src/viewmodel.ts";
+
+const shop = async () => {
+  const root = tmpRoot();
+  mkdirSync(join(root, "docs/architecture"), { recursive: true });
+  copyFileSync(join(import.meta.dirname, "../../../docs/architecture/shop.cg.jsonl"), join(root, "docs/architecture/shop.cg.jsonl"));
+  writeFileSync(join(root, "cartograph.json"), JSON.stringify({ addons: ["kafka"] }));
+  const ws = await Workspace.open(root, [kafka]);
+  return toModelView(ws.registry, await ws.model("shop"));
+};
+
+/** Absolute boxes of the elements, parents' offsets added. */
+const absolute = (l: Layout) => {
+  const g = new Map<string, { x: number; y: number }>();
+  for (const x of [...l.groups].sort((a, b) => a.depth - b.depth)) {
+    const p = x.parent ? g.get(x.parent)! : { x: 0, y: 0 };
+    g.set(x.id, { x: x.x + p.x, y: x.y + p.y });
+  }
+  return l.elements.map((e) => {
+    const p = e.parent ? g.get(e.parent)! : { x: 0, y: 0 };
+    return { id: e.el.id, x: e.x + p.x, y: e.y + p.y };
+  });
+};
+
+describe("layout", () => {
+  it.each(["RIGHT", "DOWN"] as const)("places every element once, without overlaps, edges routed (%s)", async (dir) => {
+    const m = await shop();
+    const l = await layout(m, undefined, dir);
+    expect(l.elements.map((e) => e.el.id).sort()).toEqual(m.elements.map((e) => e.id).sort());
+    const boxes = absolute(l);
+    for (const a of boxes)
+      for (const b of boxes)
+        if (a.id < b.id) expect(Math.abs(a.x - b.x) >= NODE_W || Math.abs(a.y - b.y) >= NODE_H, `${a.id} overlaps ${b.id}`).toBe(true);
+    expect(l.edges).toHaveLength(m.edges.length);
+    for (const e of l.edges) expect(e.points.length).toBeGreaterThanOrEqual(2);
+    // data flow: a consumer group sits after the topic it reads
+    const consumes = l.edges.find((e) => e.edge.id === "billing>kafka.consumes>orders")!;
+    expect([consumes.source, consumes.target]).toEqual(["orders", "billing"]);
+  });
+
+  it("a scope shows its group and fades in the direct neighbours", async () => {
+    const m = await shop();
+    const { shown, ghosts } = visibleSet(m, "payments-domain");
+    expect([...shown].sort()).toEqual(["billing", "billing.dlq", "payment-svc", "payments"]);
+    expect([...ghosts].sort()).toEqual(["analytics", "orders"]);
+    const l = await layout(m, "payments-domain", "RIGHT");
+    expect(l.groups.find((g) => g.id === "orders-domain")?.ghost).toBe(true);
+    expect(l.groups.find((g) => g.id === "payments-domain")?.ghost).toBe(false);
+    expect(l.groups.some((g) => g.id === "iot")).toBe(false);
+  });
+
+  it("auto picks the direction that shows the boxes biggest", async () => {
+    const m = await shop();
+    expect((await layoutFor(m, undefined, "auto", { w: 2400, h: 700 })).direction).toBe("RIGHT");
+    expect((await layoutFor(m, undefined, "auto", { w: 800, h: 900 })).direction).toBe("DOWN");
+  });
+});

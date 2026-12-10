@@ -15,8 +15,10 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "measure": "node scripts/measure.mjs",
-    "view": "node scripts/view.mjs",
-    "example": "node scripts/example.mjs"
+    "view": "node dist/cartograph.mjs --root . --ui-only --open",
+    "example": "node scripts/example.mjs",
+    "demo": "node scripts/live-demo.mjs",
+    "dev": "node scripts/build.mjs --watch"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

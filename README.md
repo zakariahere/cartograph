@@ -9,6 +9,25 @@ Phase 1 is a domain-free core plus the Kafka add-on, which proves the core needs
 
 ![The example model, exported to Excalidraw](docs/architecture/shop.png)
 
+## The live view
+
+The process that serves Claude also serves a web view of the model, at http://127.0.0.1:7420/.
+Ask Claude to change the design and the page follows a second later: changed boxes flash, the
+findings update, and the Activity tab shows the op lines with who made them. When Claude calls
+`model_highlight`, the boxes it talks about pulse and the view zooms to them.
+
+- **No coordinates in the model.** ELK lays it out from the data flow, groups as containers,
+  left to right or top to bottom, whichever fits your screen (or pick one). Nobody drags boxes.
+- **Browse by group.** Pick a group to see it with its direct neighbours faded in around it.
+- **Inspect.** Click a box for its kind, props (schema defaults marked), connections and findings
+  with the fix. Click an arrow for the edge.
+- **Read-only on purpose.** Changes go through Claude or the tools, so every one is schema-checked
+  and lands in the op log. A `git pull` or a hand edit of the `.cg.jsonl` shows up too, as `external`.
+- **Loopback only.** It listens on 127.0.0.1, answers only to loopback Host headers, and serves GET.
+
+`npm run view` serves the view without the MCP side and opens it. `npm run demo` plays a short
+Claude session against it (it points at a finding, fixes it, then puts it back).
+
 ## Build
 
 Requires Node 24.
@@ -28,7 +47,9 @@ Run this from the root of the project whose design you want to model. It needs a
 claude mcp add cartograph -- node --max-old-space-size=96 "C:\workspace\playground\cartograph\dist\cartograph.mjs"
 ```
 
-The server uses the folder Claude Code starts it in as the workspace. Pass `--root <folder>` after
+The server uses the folder Claude Code starts it in as the workspace. It also serves the live
+view on port 7420 (or a free port when that one is taken; `view_url` gives the link). Pass
+`--ui-port <n>` to pick the port, or `--no-ui` to turn the view off. Pass `--root <folder>` after
 the script path to point it elsewhere. Writes are recorded with the author `claude`; set
 `CARTOGRAPH_AUTHOR` to change it. A connector added in claude.ai does not show up in Claude Code,
 so each developer runs this line once.
@@ -62,6 +83,8 @@ and tools, which keeps Claude's context small.
 | `model_upsert(items)`, `model_link(items)`, `model_remove(ids)` | One transaction each. Schema-checked, all or nothing, with an optional `baseVersion` to catch concurrent edits. The answer includes any findings on what changed. |
 | `model_validate(scope?)` | Findings from the enabled add-ons' rules. |
 | `export_excalidraw(scope?, path?)` | Writes an `.excalidraw` file: boxes, labelled arrows in data-flow order, findings as red and amber notes. |
+| `model_highlight(ids)` | Points at elements in the open live view. Live only, never saved. |
+| `view_url(model?, focus?)` | Link to the live view, optionally zoomed on some ids. |
 | `kafka_check_ordering(topic)` | Kafka only. A per-key ordering verdict, from producers to consumers, in one call. |
 
 Every answer uses a compact line format: `<id> <kind> ["name"] key=value ...`. Output sizes,
@@ -75,7 +98,8 @@ startup time and memory are in [docs/measurements.md](docs/measurements.md).
 | `packages/mcp` | The eight generic tools and the adapter to the MCP SDK. |
 | `packages/render-excalidraw` | The generic Excalidraw writer, driven by add-on render hints. |
 | `packages/addon-kafka` | Kafka kinds, edges, seven rules and `kafka_check_ordering`. |
-| `packages/server` | Stdio entry point and the list of built-in add-ons. |
+| `packages/web` | The live view: read-only HTTP API, server-sent events, file watch, and the React Flow app in `app/`. |
+| `packages/server` | Entry point (MCP over stdio plus the live view) and the list of built-in add-ons. |
 | `plugins/cartograph` | Claude Code plugin skeleton: MCP config plus one skill per add-on (stub). |
 
 Writing an add-on means one `AddOn` value. It holds element and edge types with zod schemas, pure
@@ -85,13 +109,15 @@ the core was tempted to learn Kafka, and what it does instead.
 
 ## Scripts
 
-- `npm run view` starts Cartograph and opens a local Excalidraw viewer of the `shop` model at http://127.0.0.1:8765/. Every reload asks the server for a fresh export, so changes made through the tools show up. Pass another model name with `npm run view -- <model>`.
+- `npm run view` serves the live view of this workspace and opens it in your browser.
+- `npm run demo` drives Cartograph over stdio like Claude does, so you can watch the view react.
+- `npm run dev` rebuilds the server and the app on every save.
 - `node scripts/example.mjs` rebuilds the example model over stdio, through the same tools Claude uses, then validates and draws it.
 - `node scripts/measure.mjs` rewrites `docs/measurements.md`.
 
-## Not in phase 1
+## Not yet
 
-These are out of scope: the web app (React Flow, served by this same process), live sync, presence,
-the MCP App UI, CQRS, MongoDB and the reliability lens. The hooks are in place. Presence goes through
-a `LiveChannel` (no-op today), and `Workspace.highlight(ids)` publishes there. Ops are element-scoped
-and server-ordered, ready for WebSocket sync.
+Still out of scope: editing in the browser, multi-user presence (cursors, follow), the MCP App UI,
+CQRS, MongoDB and the reliability lens. The hooks are in place: presence events travel the same
+`LiveChannel` as `model_highlight`, and the view already receives them. Ops are element-scoped and
+server-ordered, ready for multi-writer sync.

@@ -1,0 +1,415 @@
+import { type ReactNode, useMemo, useState } from "react";
+import type { ActivityEntry, EdgeView, ElementView, FindingView, ModelView, PropView, Severity } from "../src/protocol.ts";
+import type { Selection } from "./canvas.tsx";
+
+const SEV_LABEL: Record<Severity, string> = { error: "Error", warn: "Warning", info: "Info" };
+
+export const ago = (iso: string, now = Date.now()): string => {
+  const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
+  if (s < 45) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+};
+
+// ---------------------------------------------------------------- sidebar
+
+interface SidebarProps {
+  model: ModelView;
+  scope?: string;
+  onScope: (g?: string) => void;
+  onSelect: (s: Selection) => void;
+  selection: Selection;
+}
+
+export const Sidebar = ({ model, scope, onScope, onSelect, selection }: SidebarProps) => {
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const membersOf = (g: string | undefined) => model.elements.filter((e) => (g ? e.group === g : !e.group || !model.groups.some((x) => x.id === e.group)));
+  const sevOf = (ids: Set<string>) => {
+    const fs = model.findings.filter((f) => f.subjects[0] && ids.has(f.subjects[0]));
+    return fs.some((f) => f.severity === "error") ? "error" : fs.some((f) => f.severity === "warn") ? "warn" : undefined;
+  };
+
+  const groupRow = (id: string, name: string, depth: number): ReactNode => {
+    const members = membersOf(id);
+    const subs = model.groups.filter((g) => g.parent === id);
+    const sev = sevOf(new Set(members.map((e) => e.id)));
+    const expanded = open[id] ?? scope === id;
+    return (
+      <li key={id}>
+        <div className={`tree__row${scope === id ? " is-active" : ""}`} style={{ paddingLeft: 10 + depth * 14 }}>
+          <button className="tree__twist" aria-label={expanded ? "Collapse" : "Expand"} onClick={() => setOpen({ ...open, [id]: !expanded })}>
+            {expanded ? "▾" : "▸"}
+          </button>
+          <button className="tree__label" onClick={() => onScope(scope === id ? undefined : id)} title={`Show ${name} and what it touches`}>
+            {name}
+          </button>
+          {sev && <span className={`dot sev-${sev}`} />}
+          <span className="tree__count">{members.length}</span>
+        </div>
+        {expanded && (
+          <ul>
+            {subs.map((g) => groupRow(g.id, g.name, depth + 1))}
+            {members.map((e) => elementRow(e, depth + 1))}
+          </ul>
+        )}
+      </li>
+    );
+  };
+  const elementRow = (e: ElementView, depth: number) => (
+    <li key={e.id}>
+      <button
+        className={`tree__el${selection?.type === "element" && selection.id === e.id ? " is-active" : ""}`}
+        style={{ paddingLeft: 30 + depth * 14 }}
+        onClick={() => onSelect({ type: "element", id: e.id })}
+      >
+        <span className="swatch" style={{ background: model.kinds[e.kind]?.stroke ?? "var(--ink-mute)" }} />
+        {e.name}
+      </button>
+    </li>
+  );
+
+  const kinds = useMemo(() => {
+    const count = new Map<string, number>();
+    for (const e of model.elements) count.set(e.kind, (count.get(e.kind) ?? 0) + 1);
+    return [...count.entries()].sort((a, b) => b[1] - a[1]);
+  }, [model]);
+  const loose = membersOf(undefined);
+
+  return (
+    <aside className="sidebar">
+      <section>
+        <h3 className="eyebrow">Groups</h3>
+        <ul className="tree">
+          <li>
+            <div className={`tree__row${!scope ? " is-active" : ""}`} style={{ paddingLeft: 10 }}>
+              <span className="tree__twist" />
+              <button className="tree__label" onClick={() => onScope(undefined)}>
+                Whole model
+              </button>
+              <span className="tree__count">{model.elements.length}</span>
+            </div>
+          </li>
+          {model.groups.filter((g) => !g.parent).map((g) => groupRow(g.id, g.name, 0))}
+          {loose.length > 0 && loose.map((e) => elementRow(e, 0))}
+        </ul>
+      </section>
+      <section>
+        <h3 className="eyebrow">Kinds</h3>
+        <ul className="legend">
+          {kinds.map(([kind, n]) => {
+            const k = model.kinds[kind];
+            return (
+              <li key={kind} title={k?.doc}>
+                <span className={`legend__chip shape-${k?.shape ?? "rectangle"}`} style={{ borderColor: k?.stroke, background: k?.fill }} />
+                <span>{k?.label ?? kind}</span>
+                <span className="tree__count">{n}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      <section className="sidebar__foot">
+        {model.addons.map((a) => (
+          <p key={a.id} title={a.doc}>
+            <span className="mono">{a.id}</span> add-on
+          </p>
+        ))}
+      </section>
+    </aside>
+  );
+};
+
+// ---------------------------------------------------------------- shared bits
+
+const Finding = ({ f, model, onSelect }: { f: FindingView; model: ModelView; onSelect: (s: Selection) => void }) => (
+  <article className={`finding sev-${f.severity}`}>
+    <header>
+      <span className={`pill sev-${f.severity}`}>{SEV_LABEL[f.severity]}</span>
+      <span className="mono muted">{f.rule}</span>
+    </header>
+    <p>{f.message}</p>
+    {f.fix && (
+      <p className="finding__fix">
+        <span className="eyebrow">Fix</span> {f.fix}
+      </p>
+    )}
+    <div className="chips">
+      {f.subjects.map((s) => (
+        <button key={s} className="chip" onClick={() => onSelect(model.edges.some((e) => e.id === s) ? { type: "edge", id: s } : { type: "element", id: s })}>
+          {model.elements.find((e) => e.id === s)?.name ?? s}
+        </button>
+      ))}
+    </div>
+  </article>
+);
+
+const Props = ({ props }: { props: readonly PropView[] }) =>
+  props.length === 0 ? (
+    <p className="muted small">No properties.</p>
+  ) : (
+    <table className="props">
+      <tbody>
+        {props.map((p) => (
+          <tr key={p.key} className={p.defaulted ? "is-default" : ""}>
+            <th title={p.short ? `short: ${p.short}` : undefined}>{p.key}</th>
+            <td>
+              {String(p.value)}
+              {p.defaulted && <span className="tag">default</span>}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+
+// ---------------------------------------------------------------- inspector
+
+interface InspectorProps {
+  model: ModelView;
+  selection: NonNullable<Selection>;
+  onSelect: (s: Selection) => void;
+  onScope: (g?: string) => void;
+  onClose: () => void;
+}
+
+export const Inspector = ({ model, selection, onSelect, onScope, onClose }: InspectorProps) => {
+  const nameOf = (id: string) => model.elements.find((e) => e.id === id)?.name ?? id;
+  const findingsOn = (id: string) => model.findings.filter((f) => f.subjects.includes(id));
+  const head = (eyebrow: ReactNode, title: string, id: string) => (
+    <header className="insp__head">
+      <div className="insp__eyebrow">{eyebrow}</div>
+      <h2>{title}</h2>
+      <code className="insp__id">{id}</code>
+      <button className="icon-btn insp__close" onClick={onClose} aria-label="Close">
+        ×
+      </button>
+    </header>
+  );
+
+  if (selection.type === "element") {
+    const el = model.elements.find((e) => e.id === selection.id);
+    if (!el) return <Gone onClose={onClose} />;
+    const kind = model.kinds[el.kind];
+    const group = model.groups.find((g) => g.id === el.group);
+    const edges = model.edges.filter((e) => e.from === el.id || e.to === el.id);
+    const fs = findingsOn(el.id);
+    return (
+      <div className="insp">
+        {head(
+          <span className="kind-chip" style={{ borderColor: kind?.stroke, background: kind?.fill }}>
+            {kind?.label ?? el.kind}
+          </span>,
+          el.name,
+          el.id,
+        )}
+        {kind?.doc && <p className="insp__doc">{kind.doc}</p>}
+        {group && (
+          <p className="small">
+            in{" "}
+            <button className="link" onClick={() => onScope(group.id)}>
+              {group.name}
+            </button>
+          </p>
+        )}
+        {fs.length > 0 && (
+          <section>
+            <h3 className="eyebrow">Findings · {fs.length}</h3>
+            {fs.map((f, i) => (
+              <Finding key={i} f={f} model={model} onSelect={onSelect} />
+            ))}
+          </section>
+        )}
+        <section>
+          <h3 className="eyebrow">Properties</h3>
+          <Props props={el.props} />
+        </section>
+        <section>
+          <h3 className="eyebrow">Connections · {edges.length}</h3>
+          {edges.length === 0 && <p className="muted small">Not connected to anything.</p>}
+          <ul className="conns">
+            {edges.map((e) => (
+              <Connection key={e.id} e={e} at={el.id} model={model} nameOf={nameOf} onSelect={onSelect} />
+            ))}
+          </ul>
+        </section>
+        <ReadOnlyNote />
+      </div>
+    );
+  }
+
+  if (selection.type === "edge") {
+    const e = model.edges.find((x) => x.id === selection.id);
+    if (!e) return <Gone onClose={onClose} />;
+    const k = model.edgeKinds[e.kind];
+    return (
+      <div className="insp">
+        {head(<span className="kind-chip edge">{k?.label ?? e.kind}</span>, `${nameOf(e.from)} → ${nameOf(e.to)}`, e.id)}
+        {k?.doc && <p className="insp__doc">{k.doc}</p>}
+        <p className="small">
+          <button className="link" onClick={() => onSelect({ type: "element", id: e.from })}>
+            {nameOf(e.from)}
+          </button>{" "}
+          {k?.label ?? e.kind}{" "}
+          <button className="link" onClick={() => onSelect({ type: "element", id: e.to })}>
+            {nameOf(e.to)}
+          </button>
+          {k?.reverse && <span className="muted"> · data flows the other way</span>}
+        </p>
+        {findingsOn(e.id).map((f, i) => (
+          <Finding key={i} f={f} model={model} onSelect={onSelect} />
+        ))}
+        <section>
+          <h3 className="eyebrow">Properties</h3>
+          <Props props={e.props} />
+        </section>
+        <ReadOnlyNote />
+      </div>
+    );
+  }
+
+  const g = model.groups.find((x) => x.id === selection.id);
+  if (!g) return <Gone onClose={onClose} />;
+  const members = model.elements.filter((e) => e.group === g.id);
+  const ids = new Set(members.map((e) => e.id));
+  const fs = model.findings.filter((f) => f.subjects.some((s) => ids.has(s)));
+  return (
+    <div className="insp">
+      {head(<span className="kind-chip">group</span>, g.name, g.id)}
+      <p>
+        <button className="btn" onClick={() => onScope(g.id)}>
+          Focus on {g.name}
+        </button>
+      </p>
+      {fs.length > 0 && (
+        <section>
+          <h3 className="eyebrow">Findings · {fs.length}</h3>
+          {fs.map((f, i) => (
+            <Finding key={i} f={f} model={model} onSelect={onSelect} />
+          ))}
+        </section>
+      )}
+      <section>
+        <h3 className="eyebrow">Elements · {members.length}</h3>
+        <ul className="conns">
+          {members.map((e) => (
+            <li key={e.id}>
+              <button className="conn" onClick={() => onSelect({ type: "element", id: e.id })}>
+                <span className="conn__verb">{model.kinds[e.kind]?.label ?? e.kind}</span>
+                <span>{e.name}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+};
+
+const Connection = ({ e, at, model, nameOf, onSelect }: { e: EdgeView; at: string; model: ModelView; nameOf: (id: string) => string; onSelect: (s: Selection) => void }) => {
+  const verb = model.edgeKinds[e.kind]?.short ?? e.kind;
+  const outgoing = e.from === at;
+  const other = outgoing ? e.to : e.from;
+  const props = e.props.map((p) => `${p.short ?? p.key}=${p.value}`).join(" ");
+  // read as a sentence in the model's own words: "consumes orders", "Order service produces this"
+  return (
+    <li>
+      <button className="conn" onClick={() => onSelect({ type: "element", id: other })} title="Click: go there">
+        <span className="conn__dir">{outgoing ? "→" : "←"}</span>
+        {outgoing ? (
+          <>
+            <span className="conn__verb">{verb}</span>
+            <span>{nameOf(other)}</span>
+          </>
+        ) : (
+          <>
+            <span>{nameOf(other)}</span>
+            <span className="conn__verb">{verb} this</span>
+          </>
+        )}
+        {props && <span className="mono muted small">{props}</span>}
+      </button>
+    </li>
+  );
+};
+
+const Gone = ({ onClose }: { onClose: () => void }) => (
+  <div className="insp">
+    <p className="muted">This is no longer in the model.</p>
+    <button className="btn" onClick={onClose}>
+      Back to overview
+    </button>
+  </div>
+);
+
+const ReadOnlyNote = () => (
+  <p className="insp__note">
+    Read-only on purpose. Ask Claude to change it: every change goes through the schema checks and lands in the op log.
+  </p>
+);
+
+// ---------------------------------------------------------------- overview
+
+interface OverviewProps {
+  model: ModelView;
+  activity: readonly ActivityEntry[];
+  tab: "findings" | "activity";
+  onTab: (t: "findings" | "activity") => void;
+  onSelect: (s: Selection) => void;
+  onFlash: (ids: readonly string[]) => void;
+  now: number;
+}
+
+export const Overview = ({ model, activity, tab, onTab, onSelect, onFlash, now }: OverviewProps) => {
+  const count = (s: Severity) => model.findings.filter((f) => f.severity === s).length;
+  return (
+    <div className="overview">
+      <div className="tabs" role="tablist">
+        <button role="tab" aria-selected={tab === "findings"} className={tab === "findings" ? "is-active" : ""} onClick={() => onTab("findings")}>
+          Findings <span className="tab__n">{model.findings.length}</span>
+        </button>
+        <button role="tab" aria-selected={tab === "activity"} className={tab === "activity" ? "is-active" : ""} onClick={() => onTab("activity")}>
+          Activity <span className="tab__n">v{model.version}</span>
+        </button>
+      </div>
+      {tab === "findings" ? (
+        <div className="overview__body">
+          <p className="small muted">
+            {count("error")} errors · {count("warn")} warnings · {count("info")} info, from the rules of{" "}
+            {model.addons.map((a) => a.id).join(", ") || "no add-on"}.
+          </p>
+          {model.findings.length === 0 && <p className="empty">Clean. No rule has anything to say.</p>}
+          {model.findings.map((f, i) => (
+            <Finding key={i} f={f} model={model} onSelect={onSelect} />
+          ))}
+        </div>
+      ) : (
+        <div className="overview__body">
+          <p className="small muted">Every change is an op in the log, with who and when. Click one to see what it touched.</p>
+          <ol className="activity">
+            {activity.map((a) => (
+              <li key={a.version}>
+                <button className="activity__item" onClick={() => onFlash(a.touched)}>
+                  <header>
+                    <span className="mono">v{a.version}</span>
+                    <span className={`who who-${a.author}`}>{a.author}</span>
+                    <span className="muted small">{ago(a.at, now)}</span>
+                  </header>
+                  <pre>
+                    {a.lines.slice(0, 8).map((l, i) => (
+                      <span key={i} className={`op op-${l[0] === "+" ? "add" : l[0] === "-" ? "del" : "mod"}`}>
+                        {l}
+                        {"\n"}
+                      </span>
+                    ))}
+                    {a.lines.length > 8 && <span className="muted">… {a.lines.length - 8} more</span>}
+                  </pre>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </div>
+  );
+};
