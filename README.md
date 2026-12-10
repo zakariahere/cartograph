@@ -5,7 +5,9 @@ elements, edges and groups, validated by add-on schemas, checked by add-on rules
 through recorded operations. Senior developers review the design in a PR. Claude reads and edits
 the same model through MCP tools. Pictures are renders of the model, never the source.
 
-Phase 1 is a domain-free core plus the Kafka add-on, which proves the core needs no Kafka concept.
+Phase 1 is a domain-free core plus the Kafka add-on, which proves the core needs no Kafka concept,
+and the reliability lens, a cross-cutting add-on that reads Kafka through an adapter and grades
+each flow against the Well-Architected reliability pillar ([docs/reliability-lens.md](docs/reliability-lens.md)).
 
 ![The example model, exported to Excalidraw](docs/architecture/shop.png)
 
@@ -23,6 +25,9 @@ findings update, and the Activity tab shows the op lines with who made them. Whe
   with the fix. Click an arrow for the edge.
 - **Read-only on purpose.** Changes go through Claude or the tools, so every one is schema-checked
   and lands in the op log. A `git pull` or a hand edit of the `.cg.jsonl` shows up too, as `external`.
+- **Overlays.** With the reliability lens on, every route carries badges for what protects it
+  (timeout, retry and backoff, idempotency, lag alarm) and what is missing. The Reliability tab
+  grades each flow, worst first; click one to light it up on the map.
 - **Loopback only.** It listens on 127.0.0.1, answers only to loopback Host headers, and serves GET.
 
 `npm run view` serves the view without the MCP side and opens it. `npm run demo` plays a short
@@ -60,7 +65,7 @@ so each developer runs this line once.
 and tools, which keeps Claude's context small.
 
 ```json
-{ "models": "docs/architecture", "opLog": ".cartograph", "addons": ["kafka"] }
+{ "models": "docs/architecture", "opLog": ".cartograph", "addons": ["kafka", "reliability"] }
 ```
 
 - **Models** (`docs/architecture/<name>.cg.jsonl`) are committed. They use canonical JSONL: one line
@@ -86,6 +91,7 @@ and tools, which keeps Claude's context small.
 | `model_highlight(ids)` | Points at elements in the open live view. Live only, never saved. |
 | `view_url(model?, focus?)` | Link to the live view, optionally zoomed on some ids. |
 | `kafka_check_ordering(topic)` | Kafka only. A per-key ordering verdict, from producers to consumers, in one call. |
+| `reliability_score(flow?)` | Reliability lens only. Grades each flow against the reliability practices, worst first. |
 
 Every answer uses a compact line format: `<id> <kind> ["name"] key=value ...`. Output sizes,
 startup time and memory are in [docs/measurements.md](docs/measurements.md).
@@ -97,13 +103,15 @@ startup time and memory are in [docs/measurements.md](docs/measurements.md).
 | `packages/core` | Model, ops, op log, JSONL codec, workspace, `AddOn` contract, registry, views. Depends only on zod. |
 | `packages/mcp` | The eight generic tools and the adapter to the MCP SDK. |
 | `packages/render-excalidraw` | The generic Excalidraw writer, driven by add-on render hints. |
-| `packages/addon-kafka` | Kafka kinds, edges, seven rules and `kafka_check_ordering`. |
+| `packages/addon-kafka` | Kafka kinds, edges, seven rules, `kafka_check_ordering`, and Kafka's adapter for the reliability lens. |
+| `packages/addon-reliability` | The reliability lens: its port (roles and facts), ten checks, derived flows, scores, badges and `reliability_score`. Names no domain. |
 | `packages/web` | The live view: read-only HTTP API, server-sent events, file watch, and the React Flow app in `app/`. |
 | `packages/server` | Entry point (MCP over stdio plus the live view) and the list of built-in add-ons. |
-| `plugins/cartograph` | Claude Code plugin skeleton: MCP config plus one skill per add-on (stub). |
+| `plugins/cartograph` | Claude Code plugin skeleton: MCP config plus one skill per add-on (Kafka is a stub). |
 
 Writing an add-on means one `AddOn` value. It holds element and edge types with zod schemas, pure
-`rules: (model) => Finding[]`, optional tools and render hints. Importer and exporter hooks are in
+`rules: (model) => Finding[]`, optional tools and render hints. A cross-cutting add-on adds a
+`facet` (its `<id>:<key>` props on other add-ons' kinds) and an `overlay` (badges and scorecards). Importer and exporter hooks are in
 the contract but empty in phase 1. [docs/core-temptations.md](docs/core-temptations.md) lists where
 the core was tempted to learn Kafka, and what it does instead.
 
@@ -118,6 +126,7 @@ the core was tempted to learn Kafka, and what it does instead.
 ## Not yet
 
 Still out of scope: editing in the browser, multi-user presence (cursors, follow), the MCP App UI,
-CQRS, MongoDB and the reliability lens. The hooks are in place: presence events travel the same
+CQRS, MongoDB, and reading resilience settings from code (Resilience4j, Play WS) into the
+reliability lens. The hooks are in place: presence events travel the same
 `LiveChannel` as `model_highlight`, and the view already receives them. Ops are element-scoped and
 server-ordered, ready for multi-writer sync.

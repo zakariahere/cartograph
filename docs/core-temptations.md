@@ -15,10 +15,15 @@ it would have been easy to cheat, and what the core does instead.
 | 6 | **Kind names in examples.** Even the core's doc comments said `"kafka.topic"`, and the domain-free test caught it. | Examples in core use a made-up `acme.widget`. Core tests use a made-up `demo` add-on with boxes and bins. |
 | 7 | **A Kafka-shaped tool.** Ordering needs four or five generic reads and Kafka knowledge. The temptation was to add a generic "path" query that secretly understands keys. | `kafka_check_ordering` is an add-on tool (`ToolSpec` from the core, registered only when Kafka is enabled). The core's tool list stays at eight. |
 
-## The one real gap, for CQRS and the reliability lens
+## The reliability lens: what the core gained, and what it did not
 
-The reliability lens is meant to be *cross-cutting*: it will read Kafka elements and, later,
-CQRS and MongoDB ones. The contract has no way for one add-on to depend on another's kinds, other
-than knowing their string names. That is fine for phase 1, but the lens will need an explicit
-`dependsOn: ["kafka"]` in `AddOn`, so the registry can refuse to enable it alone. This is still a
-domain-free change.
+The gap phase 1 predicted was real, but `dependsOn` was the wrong fix: it would have made the
+lens name Kafka. The lens instead owns a domain-free port and Kafka ships an adapter onto it,
+wired in `packages/server/src/addons.ts`. The core gained two generic extensions and nothing more
+(see [reliability-lens.md](reliability-lens.md)).
+
+| # | Temptation | What the core does instead |
+| --- | --- | --- |
+| 8 | **Resilience props on Kafka kinds.** Putting `timeout` or `max-lag` into Kafka's schemas would have made every domain re-invent them. | **Facets**: an add-on declares props it may put on other add-ons' kinds, stored as `<add-on>:<key>` and checked against its schema. The core checks the namespace, the target kind and the schema, nothing else. |
+| 9 | **Scores and badges in the web app.** The view wanted to know about flows and grades. | **Overlays**: an add-on returns badges by id and graded scorecards. The view draws them as given. |
+| 10 | **A lens rule duplicating a Kafka rule.** "Consumer with no DLQ" exists in both vocabularies. | Not a core change at all: the adapter declares which lens checks its rules refine, on which kinds. |
