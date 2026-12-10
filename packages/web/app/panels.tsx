@@ -18,13 +18,16 @@ export const ago = (iso: string, now = Date.now()): string => {
 
 interface SidebarProps {
   model: ModelView;
+  /** Add-ons whose kinds the map leaves out. */
+  hidden: ReadonlySet<string>;
+  onLayer: (addon: string) => void;
   scope?: string;
   onScope: (g?: string) => void;
   onSelect: (s: Selection) => void;
   selection: Selection;
 }
 
-export const Sidebar = ({ model, scope, onScope, onSelect, selection }: SidebarProps) => {
+export const Sidebar = ({ model, hidden, onLayer, scope, onScope, onSelect, selection }: SidebarProps) => {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const membersOf = (g: string | undefined) => model.elements.filter((e) => (g ? e.group === g : !e.group || !model.groups.some((x) => x.id === e.group)));
   const sevOf = (ids: Set<string>) => {
@@ -78,8 +81,34 @@ export const Sidebar = ({ model, scope, onScope, onSelect, selection }: SidebarP
   }, [model]);
   const loose = membersOf(undefined);
 
+  // one layer per add-on that owns something in this model: a lens that owns no kinds has none
+  const layers = useMemo(() => {
+    const count = new Map<string, number>();
+    for (const e of model.elements) {
+      const a = model.kinds[e.kind]?.addon;
+      if (a) count.set(a, (count.get(a) ?? 0) + 1);
+    }
+    return model.addons.filter((a) => count.has(a.id)).map((a) => ({ ...a, n: count.get(a.id)! }));
+  }, [model]);
+
   return (
     <aside className="sidebar">
+      {layers.length > 1 && (
+        <section>
+          <h3 className="cg-h">Layers</h3>
+          <ul className="layers">
+            {layers.map((l) => (
+              <li key={l.id} title={l.doc}>
+                <label className="layers__row">
+                  <input type="checkbox" checked={!hidden.has(l.id)} onChange={() => onLayer(l.id)} />
+                  <span>{l.id}</span>
+                  <span className="tree__count">{l.n}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section>
         <h3 className="cg-h">Groups</h3>
         <ul className="tree">

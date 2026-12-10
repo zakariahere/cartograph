@@ -20,6 +20,17 @@ const badgesWidth = (bs: readonly BadgeView[]) => bs.reduce((w, b) => w + badgeW
 /** Every overlay's badges for one id, in add-on order. */
 export const badgesOf = (m: ModelView, id: string): BadgeView[] => m.overlays.flatMap((o) => o.badges[id] ?? []);
 
+/**
+ * The model without the kinds of some add-ons: hide the physical layers to read the logical
+ * design alone, or the reverse. Edges go with either end; findings and overlays stay as they are.
+ */
+export const withoutLayers = (m: ModelView, hidden: ReadonlySet<string>): ModelView => {
+  if (hidden.size === 0) return m;
+  const elements = m.elements.filter((e) => !hidden.has(m.kinds[e.kind]?.addon ?? ""));
+  const shown = new Set(elements.map((e) => e.id));
+  return { ...m, elements, edges: m.edges.filter((e) => shown.has(e.from) && shown.has(e.to)) };
+};
+
 export interface Point {
   x: number;
   y: number;

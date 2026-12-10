@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ActivityEntry, ElementView, ModelView, Presence, WorkspaceInfo } from "../src/protocol.ts";
 import { api, useLive } from "./api.ts";
 import { Canvas, type Selection } from "./canvas.tsx";
-import { type Direction, type Layout, layoutFor } from "./layout.ts";
+import { type Direction, type Layout, layoutFor, withoutLayers } from "./layout.ts";
 import { SignalPaths, ZBMonogram } from "./brand/identity.tsx";
 import { Inspector, Overview, Sidebar, type Tab } from "./panels.tsx";
 
@@ -37,6 +37,8 @@ export const App = () => {
   const [tab, setTab] = useState<Tab>("findings");
   const [spot, setSpot] = useState<{ key: string; ids: ReadonlySet<string> }>();
   const [overlaysOn, setOverlaysOn] = useState(localStorage.getItem("cartograph.overlays") !== "off");
+  // add-ons whose kinds the map leaves out, e.g. the physical layers to read the logical design alone
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set((params.get("hide") ?? "").split(",").filter(Boolean)));
   const [flashing, flash] = useTimedSet();
   const [pointed, point] = useTimedSet();
   const [pointer, setPointer] = useState<{ by: string; ids: readonly string[] }>();
@@ -88,7 +90,16 @@ export const App = () => {
   }, [name, reload]);
 
   // what the map draws: the model, with or without the add-ons' overlay badges
-  const drawn = useMemo(() => (model && !overlaysOn ? { ...model, overlays: [] } : model), [model, overlaysOn]);
+  const drawn = useMemo(() => {
+    if (!model) return model;
+    return withoutLayers(overlaysOn ? model : { ...model, overlays: [] }, hidden);
+  }, [model, overlaysOn, hidden]);
+  const toggleLayer = (addon: string) =>
+    setHidden((h) => {
+      const next = new Set(h);
+      if (!next.delete(addon)) next.add(addon);
+      return next;
+    });
 
   // a scorecard in the spotlight follows the model: it goes when its flow does
   useEffect(() => {
@@ -109,7 +120,7 @@ export const App = () => {
       .then((l) => {
         if (!live) return;
         setLay(l);
-        const key = `${model.name}|${scope ?? ""}|${dir}`;
+        const key = `${model.name}|${scope ?? ""}|${dir}|${[...hidden].sort().join(",")}`;
         if (key !== layoutKey.current) {
           layoutKey.current = key;
           fit(fitRequest.n === 0 ? fitRequest.ids : []);
@@ -120,7 +131,7 @@ export const App = () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, scope, dir, overlaysOn]);
+  }, [model, scope, dir, overlaysOn, hidden]);
 
   const chooseDir = (d: Direction | "auto") => {
     if (d === "auto") localStorage.removeItem("cartograph.direction");
@@ -133,9 +144,10 @@ export const App = () => {
     const p = new URLSearchParams();
     if (name) p.set("model", name);
     if (scope) p.set("scope", scope);
+    if (hidden.size) p.set("hide", [...hidden].sort().join(","));
     if (selection?.type === "element") p.set("focus", selection.id);
     history.replaceState(null, "", `${location.pathname}${p.size ? `?${p}` : ""}`);
-  }, [name, scope, selection]);
+  }, [name, scope, selection, hidden]);
 
   const onPresence = useCallback(
     (p: Presence) => {
@@ -326,7 +338,7 @@ export const App = () => {
 
       <main className={`body${model ? "" : " body--bare"}`}>
         {model ? (
-          <Sidebar model={model} scope={scope} onScope={(g) => (setScope(g), g && setSelection(null))} onSelect={select} selection={selection} />
+          <Sidebar model={model} hidden={hidden} onLayer={toggleLayer} scope={scope} onScope={(g) => (setScope(g), g && setSelection(null))} onSelect={select} selection={selection} />
         ) : (
           <aside className="sidebar" />
         )}

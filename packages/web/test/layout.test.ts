@@ -5,7 +5,7 @@ import { kafka, kafkaReliability } from "@cartograph/addon-kafka";
 import { reliability } from "@cartograph/addon-reliability";
 import { describe, expect, it } from "vitest";
 import { tmpRoot } from "../../core/test/fixtures.ts";
-import { NODE_H, NODE_W, type Layout, layout, layoutFor, visibleSet } from "../app/layout.ts";
+import { NODE_H, NODE_W, type Layout, layout, layoutFor, visibleSet, withoutLayers } from "../app/layout.ts";
 import { toModelView } from "../src/viewmodel.ts";
 
 const shop = async (addons: string[] = ["kafka"]) => {
@@ -70,5 +70,15 @@ describe("layout", () => {
     const m = await shop();
     expect((await layoutFor(m, undefined, "auto", { w: 2400, h: 700 })).direction).toBe("RIGHT");
     expect((await layoutFor(m, undefined, "auto", { w: 800, h: 900 })).direction).toBe("DOWN");
+  });
+});
+
+describe("layers", () => {
+  it("leaves out an add-on's kinds and every edge that touches them", async () => {
+    const m = await shop();
+    expect(withoutLayers(m, new Set())).toBe(m);
+    const none = withoutLayers(m, new Set(["kafka"]));
+    expect([none.elements.length, none.edges.length]).toEqual([0, 0]);
+    expect(none.findings).toBe(m.findings);
   });
 });

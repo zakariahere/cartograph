@@ -1195,3 +1195,10 @@ code {
 .score__na {
   margin: 8px 0 0;
 }
+
+/* layers: one toggle per add-on that owns kinds in the model */
+.layers { list-style: none; margin: 0; padding: 0 0 4px; }
+.layers__row { display: flex; align-items: center; gap: 8px; padding: 6px 18px 6px 12px; cursor: pointer; font-size: var(--bk-text-ui); color: var(--text); }
+.layers__row:hover { background: var(--surface-subtle); }
+.layers__row input { accent-color: var(--electric); margin: 0; }
+.layers__row .tree__count { margin-left: auto; }
