@@ -222,7 +222,7 @@ describe("the core is domain-free", () => {
     const dir = join(import.meta.dirname, "../src");
     for (const f of readdirSync(dir)) {
       const src = readFileSync(join(dir, f), "utf8");
-      expect(src, f).not.toMatch(/kafka|@cartograph\/addon-/i);
+      expect(src, f).not.toMatch(/kafka|mongo|cqrs|@cartograph\/addon-/i);
     }
   });
 });

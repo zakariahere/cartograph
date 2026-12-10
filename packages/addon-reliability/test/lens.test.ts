@@ -226,7 +226,7 @@ describe("flows and scores", () => {
 describe("the lens is domain-free", () => {
   it("no lens source names a domain add-on", () => {
     const dir = join(import.meta.dirname, "../src");
-    for (const f of readdirSync(dir)) expect(readFileSync(join(dir, f), "utf8"), f).not.toMatch(/kafka|@cartograph\/addon-/i);
+    for (const f of readdirSync(dir)) expect(readFileSync(join(dir, f), "utf8"), f).not.toMatch(/kafka|mongo|cqrs|@cartograph\/addon-/i);
   });
 
   it("does nothing without adapters", () => {

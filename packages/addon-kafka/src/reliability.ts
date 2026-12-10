@@ -116,6 +116,16 @@ export const kafkaReliability: Adapter = {
     if (t.kind === K.consumes) return receiveFacts(ctx, m.elements.get(t.from)!);
     return {};
   },
+  // Whatever another add-on draws as a send into a topic is a Kafka producer with default settings.
+  inbound: (_e, role) =>
+    role === "send"
+      ? {
+          ...CLIENT_DEFAULTS,
+          idempotent: true,
+          durableWrites: true,
+          source: { ...CLIENT_DEFAULTS.source, idempotent: "enable.idempotence default (acks=all)", durableWrites: "acks=all default" },
+        }
+      : {},
   refines: {
     "reliability.no-failure-path": { rules: ["kafka.no-dlq"], kinds: [K.group] },
     "reliability.not-durable": { rules: ["kafka.critical-durability", "kafka.min-isr-vs-rf"], kinds: [K.topic, K.producer] },

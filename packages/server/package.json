@@ -11,7 +11,9 @@
     "@cartograph/core": "*",
     "@cartograph/mcp": "*",
     "@cartograph/render-excalidraw": "*",
+    "@cartograph/addon-cqrs": "*",
     "@cartograph/addon-kafka": "*",
+    "@cartograph/addon-mongo": "*",
     "@cartograph/addon-reliability": "*",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@cartograph/web": "*"
