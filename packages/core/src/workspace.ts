@@ -1,0 +1,218 @@
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { appendFile, mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import type { AddOn } from "./addon.ts";
+import { ParseError, parseLog, parseModel, serializeEnvelope, serializeModel } from "./jsonl.ts";
+import { type LiveChannel, noopLiveChannel } from "./live.ts";
+import { type Model, emptyModel, isValidId } from "./model.ts";
+import { diffModels, replay } from "./oplog.ts";
+import { type Envelope, type Op, OpError, applyOp } from "./ops.ts";
+import { Registry } from "./registry.ts";
+
+export interface WorkspaceConfig {
+  /** Folder of *.cg.jsonl snapshots, relative to the workspace root. Committed to Git. */
+  readonly models: string;
+  /** Folder of op logs, relative to the root. Local, gitignored. */
+  readonly opLog: string;
+  /** Enabled add-on ids. Only these expose kinds, rules and tools. */
+  readonly addons: readonly string[];
+}
+
+export const DEFAULT_CONFIG: WorkspaceConfig = { models: "docs/architecture", opLog: ".cartograph", addons: [] };
+export const CONFIG_FILE = "cartograph.json";
+export const SNAPSHOT_EXT = ".cg.jsonl";
+
+export const readConfig = async (root: string): Promise<WorkspaceConfig> => {
+  const p = join(root, CONFIG_FILE);
+  if (!existsSync(p)) return DEFAULT_CONFIG;
+  const raw = JSON.parse(await readFile(p, "utf8")) as Partial<WorkspaceConfig>;
+  return { ...DEFAULT_CONFIG, ...raw };
+};
+
+export type CommitResult =
+  | { ok: true; model: Model; envelopes: Envelope[] }
+  | { ok: false; errors: string[]; version: number };
+
+interface Loaded {
+  model: Model;
+  log: Envelope[];
+}
+
+/**
+ * A folder holding models, their op logs and the workspace config.
+ * One writer per process: commits are serialized through a promise chain.
+ */
+export class Workspace {
+  private readonly loaded = new Map<string, Loaded>();
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    readonly root: string,
+    readonly config: WorkspaceConfig,
+    readonly registry: Registry,
+    readonly live: LiveChannel = noopLiveChannel,
+    private readonly now: () => Date = () => new Date(),
+    private readonly newId: () => string = randomUUID,
+  ) {}
+
+  static async open(root: string, available: readonly AddOn[], live?: LiveChannel): Promise<Workspace> {
+    const abs = resolve(root);
+    const config = await readConfig(abs);
+    const byId = new Map(available.map((a) => [a.id, a]));
+    const enabled = config.addons.map((id) => {
+      const a = byId.get(id);
+      if (!a) throw new Error(`${CONFIG_FILE}: unknown add-on "${id}". Available: ${[...byId.keys()].join(", ")}`);
+      return a;
+    });
+    return new Workspace(abs, config, new Registry(enabled), live);
+  }
+
+  private snapshotPath(name: string): string {
+    return join(this.root, this.config.models, name + SNAPSHOT_EXT);
+  }
+
+  private logPath(name: string): string {
+    return join(this.root, this.config.opLog, name + ".ops.jsonl");
+  }
+
+  async modelNames(): Promise<string[]> {
+    const dir = join(this.root, this.config.models);
+    const onDisk = existsSync(dir)
+      ? (await readdir(dir)).filter((f) => f.endsWith(SNAPSHOT_EXT)).map((f) => f.slice(0, -SNAPSHOT_EXT.length))
+      : [];
+    return [...new Set([...onDisk, ...this.loaded.keys()])].sort();
+  }
+
+  /** Picks the model a tool means: the one named, or the only one there is. */
+  async resolveName(name?: string): Promise<string> {
+    if (name) return name;
+    const names = await this.modelNames();
+    if (names.length === 1) return names[0]!;
+    if (names.length === 0) throw new OpError(`no model yet: pass "model" to create one`);
+    throw new OpError(`several models (${names.join(", ")}): pass "model"`);
+  }
+
+  /**
+   * Loads a model. The snapshot is the truth; the log is reconciled to it.
+   * If the snapshot changed outside Cartograph (git pull, hand edit), the difference
+   * is appended to the log as ops by "external", so replay(log) == snapshot always holds.
+   */
+  async load(name: string): Promise<Loaded> {
+    const cached = this.loaded.get(name);
+    if (cached) return cached;
+    if (!isValidId(name)) throw new OpError(`invalid model name "${name}"`);
+    const snapPath = this.snapshotPath(name);
+    const snapshot = existsSync(snapPath) ? parseModel(await readFile(snapPath, "utf8")) : emptyModel(name);
+    if (snapshot.name !== name) throw new OpError(`${snapPath}: header says model "${snapshot.name}"`);
+
+    let log: Envelope[] = [];
+    const lp = this.logPath(name);
+    if (existsSync(lp)) {
+      try {
+        log = parseLog(await readFile(lp, "utf8"));
+        replay(name, log);
+      } catch (e) {
+        if (!(e instanceof ParseError) && !(e instanceof OpError)) throw e;
+        await rename(lp, `${lp}.broken-${Date.now()}`);
+        log = [];
+      }
+    }
+    const fromLog = replay(name, log);
+    const drift = diffModels(fromLog, snapshot);
+    let entry: Loaded = { model: fromLog, log };
+    this.loaded.set(name, entry);
+    if (drift.length > 0) {
+      const author = log.length === 0 ? "import" : "external";
+      const r = await this.commitNow(name, drift, author, undefined, false, false);
+      if (!r.ok) throw new OpError(`cannot reconcile ${name}: ${r.errors.join("; ")}`);
+      entry = this.loaded.get(name)!;
+    }
+    return entry;
+  }
+
+  async model(name?: string): Promise<Model> {
+    return (await this.load(await this.resolveName(name))).model;
+  }
+
+  async log(name?: string): Promise<Envelope[]> {
+    return (await this.load(await this.resolveName(name))).log;
+  }
+
+  /**
+   * Applies ops as one transaction: validated against the schemas and the structure,
+   * all or nothing, then the snapshot is rewritten and the envelopes appended to the log.
+   */
+  commit(name: string, ops: readonly Op[], author: string, baseVersion?: number): Promise<CommitResult> {
+    const run = this.queue.then(() => this.commitNow(name, ops, author, baseVersion, true));
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async commitNow(
+    name: string,
+    ops: readonly Op[],
+    author: string,
+    baseVersion: number | undefined,
+    validate: boolean,
+    persistSnapshot = true,
+  ): Promise<CommitResult> {
+    const cur = await this.load(name);
+    const version = cur.model.version;
+    if (baseVersion !== undefined && baseVersion !== version)
+      return { ok: false, version, errors: [`model is at v${version}, not v${baseVersion}: call model_diff(sinceVersion=${baseVersion}) and retry`] };
+
+    let m = cur.model;
+    const errors: string[] = [];
+    for (const op of ops) {
+      if (validate) {
+        const errs = this.registry.validateOp(m, op);
+        if (errs.length > 0) {
+          errors.push(...errs);
+          continue;
+        }
+      }
+      try {
+        m = applyOp(m, op);
+      } catch (e) {
+        if (e instanceof OpError) errors.push(e.message);
+        else throw e;
+      }
+    }
+    if (errors.length > 0) return { ok: false, version, errors };
+    if (ops.length === 0) return { ok: true, model: cur.model, envelopes: [] };
+
+    const txId = this.newId();
+    const at = this.now().toISOString();
+    const envelopes: Envelope[] = ops.map((op, i) => ({
+      seq: version + i + 1,
+      opId: this.newId(),
+      txId,
+      baseVersion: version,
+      author,
+      at,
+      op,
+    }));
+    const model: Model = { ...m, version: version + ops.length };
+
+    await mkdir(join(this.root, this.config.opLog), { recursive: true });
+    await appendFile(this.logPath(name), envelopes.map((e) => serializeEnvelope(e) + "\n").join(""), "utf8");
+    // Reconciling on load records the drift in the log but leaves the file as the user wrote it.
+    if (persistSnapshot) await this.writeSnapshot(model);
+    this.loaded.set(name, { model, log: [...cur.log, ...envelopes] });
+    return { ok: true, model, envelopes };
+  }
+
+  private async writeSnapshot(m: Model): Promise<void> {
+    const p = this.snapshotPath(m.name);
+    await mkdir(join(this.root, this.config.models), { recursive: true });
+    const tmp = `${p}.tmp`;
+    await writeFile(tmp, serializeModel(m), "utf8");
+    await rename(tmp, p);
+  }
+
+  /** Hook for Claude pointing at elements while it explains. Live-only, never saved. */
+  highlight(model: string, ids: readonly string[], by: string): void {
+    this.live.publish({ type: "highlight", by, model, ids });
+  }
+}

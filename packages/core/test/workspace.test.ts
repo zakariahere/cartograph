@@ -1,0 +1,143 @@
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { type Op, Registry, Workspace, emptyModel, removeCascade, replay, serializeModel } from "../src/index.ts";
+import { CANONICAL, boxes, tmpRoot } from "./fixtures.ts";
+
+const open = async (root = tmpRoot()) => {
+  writeFileSync(join(root, "cartograph.json"), JSON.stringify({ addons: ["demo"] }));
+  return Workspace.open(root, [boxes]);
+};
+
+const seed: Op[] = [
+  { op: "group", id: "g1", name: "One" },
+  { op: "put", id: "a", kind: "demo.box", name: "A", props: { size: 9, colour: "red" }, group: "g1" },
+  { op: "put", id: "b", kind: "demo.bin", name: "B", props: {} },
+  { op: "link", id: "a>demo.pipe>b", kind: "demo.pipe", from: "a", to: "b" },
+];
+
+describe("registry", () => {
+  const reg = new Registry([boxes]);
+  const m = emptyModel("m");
+
+  it("rejects unknown kinds, bad values and unknown props, with readable messages", () => {
+    expect(reg.validateOp(m, { op: "put", id: "x", kind: "demo.nope", name: "x", props: {} })[0]).toMatch(/unknown kind/);
+    expect(reg.validateOp(m, { op: "put", id: "x", kind: "demo.box", name: "x", props: { size: 0 } })[0]).toMatch(/x.size/);
+    expect(reg.validateOp(m, { op: "put", id: "x", kind: "demo.box", name: "x", props: { weight: 1 } })[0]).toMatch(/unknown prop.*weight/);
+  });
+
+  it("checks the kinds at both ends of an edge", async () => {
+    const ws = await open();
+    await ws.commit("m", seed, "t");
+    const model = await ws.model("m");
+    expect(reg.validateOp(model, { op: "link", id: "x", kind: "demo.pipe", from: "b", to: "a" })[0]).toMatch(/cannot start at bin/);
+  });
+
+  it("refuses an add-on kind outside its namespace", () => {
+    expect(() => new Registry([{ ...boxes, elementTypes: [{ ...boxes.elementTypes[0]!, kind: "other.box" }] }])).toThrow(/must start with "demo."/);
+  });
+
+  it("applies schema defaults when rules read props", () => {
+    expect(reg.resolve({ id: "x", kind: "demo.box", name: "x", props: {} })).toEqual({ colour: "blue" });
+  });
+});
+
+describe("workspace", () => {
+  it("commits ops: snapshot rewritten, envelopes appended, versions counted", async () => {
+    const root = tmpRoot();
+    const ws = await open(root);
+    const r = await ws.commit("m", seed, "claude");
+    expect(r.ok).toBe(true);
+    const log = await ws.log("m");
+    expect(log.map((e) => e.seq)).toEqual([1, 2, 3, 4]);
+    expect(new Set(log.map((e) => e.txId)).size).toBe(1);
+    expect(log[0]!.author).toBe("claude");
+    const snap = readFileSync(join(root, "docs/architecture/m.cg.jsonl"), "utf8");
+    expect(snap).toBe(serializeModel(replay("m", log)));
+    expect(snap).not.toMatch(/version/);
+  });
+
+  it("is all or nothing: one bad op rejects the transaction", async () => {
+    const ws = await open();
+    await ws.commit("m", seed, "t");
+    const r = await ws.commit("m", [{ op: "set", id: "a", key: "size", value: 2 }, { op: "set", id: "a", key: "size", value: "big" }], "t");
+    expect(r.ok).toBe(false);
+    expect((await ws.model("m")).elements.get("a")!.props.size).toBe(9);
+    expect((await ws.model("m")).version).toBe(4);
+  });
+
+  it("rejects a write based on a stale version", async () => {
+    const ws = await open();
+    await ws.commit("m", seed, "t");
+    const r = await ws.commit("m", [{ op: "rename", id: "a", name: "AA" }], "t", 2);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors[0]).toMatch(/v4, not v2/);
+  });
+
+  it("cascades a removal into explicit edge removals", async () => {
+    const ws = await open();
+    await ws.commit("m", seed, "t");
+    const ops = removeCascade(await ws.model("m"), "a");
+    expect(ops).toEqual([{ op: "remove", id: "a>demo.pipe>b" }, { op: "remove", id: "a" }]);
+    expect((await ws.commit("m", ops, "t")).ok).toBe(true);
+  });
+
+  it("reloads from disk to the same model and version", async () => {
+    const root = tmpRoot();
+    const ws = await open(root);
+    await ws.commit("m", seed, "t");
+    const again = await open(root);
+    const m = await again.model("m");
+    expect(m.version).toBe(4);
+    expect(serializeModel(m)).toBe(serializeModel(await ws.model("m")));
+  });
+
+  it("imports a hand-written snapshot as ops, leaving the file untouched", async () => {
+    const root = tmpRoot();
+    const ws = await open(root);
+    const dir = join(root, "docs/architecture");
+    await ws.commit("seedonly", [], "t");
+    // write a snapshot by hand, as a git checkout would
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "m.cg.jsonl"), CANONICAL);
+    const m = await ws.model("m");
+    const log = await ws.log("m");
+    expect(log.every((e) => e.author === "import")).toBe(true);
+    expect(serializeModel(m)).toBe(CANONICAL);
+    expect(readFileSync(join(dir, "m.cg.jsonl"), "utf8")).toBe(CANONICAL);
+  });
+
+  it("records changes made outside Cartograph as ops by 'external'", async () => {
+    const root = tmpRoot();
+    const ws = await open(root);
+    await ws.commit("m", seed, "t");
+    const p = join(root, "docs/architecture/m.cg.jsonl");
+    writeFileSync(p, readFileSync(p, "utf8").replace('"size":9', '"size":4'));
+    const fresh = await open(root);
+    const log = await fresh.log("m");
+    expect(log.at(-1)).toMatchObject({ seq: 5, author: "external", op: { op: "set", id: "a", key: "size", value: 4 } });
+  });
+
+  it("keeps presence out of the model: highlight goes to the live channel only", async () => {
+    const root = tmpRoot();
+    const events: unknown[] = [];
+    writeFileSync(join(root, "cartograph.json"), JSON.stringify({ addons: ["demo"] }));
+    const ws = await Workspace.open(root, [boxes], { publish: (e) => events.push(e) });
+    await ws.commit("m", seed, "t");
+    ws.highlight("m", ["a"], "claude");
+    expect(events).toEqual([{ type: "highlight", by: "claude", model: "m", ids: ["a"] }]);
+    expect((await ws.model("m")).version).toBe(4);
+    expect(existsSync(join(root, ".cartograph"))).toBe(true);
+  });
+});
+
+describe("the core is domain-free", () => {
+  it("no core source mentions an add-on or a domain", () => {
+    const dir = join(import.meta.dirname, "../src");
+    for (const f of readdirSync(dir)) {
+      const src = readFileSync(join(dir, f), "utf8");
+      expect(src, f).not.toMatch(/kafka|@cartograph\/addon-/i);
+    }
+  });
+});

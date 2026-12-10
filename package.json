@@ -1,0 +1,26 @@
+{
+  "name": "cartograph",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "AI-first software design tool: a domain-free model core with add-ons, served to Claude over MCP.",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "measure": "node scripts/measure.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "fast-check": "^4.11.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
