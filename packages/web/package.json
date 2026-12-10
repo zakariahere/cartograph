@@ -13,6 +13,7 @@
   },
   "devDependencies": {
     "@cartograph/addon-kafka": "*",
+    "@cartograph/addon-reliability": "*",
     "@fontsource/hanken-grotesk": "^5.3.1",
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "@fontsource/space-grotesk": "^5.3.1",

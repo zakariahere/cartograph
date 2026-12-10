@@ -1,18 +1,19 @@
 import { join } from "node:path";
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { Workspace } from "@cartograph/core";
-import { kafka } from "@cartograph/addon-kafka";
+import { kafka, kafkaReliability } from "@cartograph/addon-kafka";
+import { reliability } from "@cartograph/addon-reliability";
 import { describe, expect, it } from "vitest";
 import { tmpRoot } from "../../core/test/fixtures.ts";
 import { NODE_H, NODE_W, type Layout, layout, layoutFor, visibleSet } from "../app/layout.ts";
 import { toModelView } from "../src/viewmodel.ts";
 
-const shop = async () => {
+const shop = async (addons: string[] = ["kafka"]) => {
   const root = tmpRoot();
   mkdirSync(join(root, "docs/architecture"), { recursive: true });
   copyFileSync(join(import.meta.dirname, "../../../docs/architecture/shop.cg.jsonl"), join(root, "docs/architecture/shop.cg.jsonl"));
-  writeFileSync(join(root, "cartograph.json"), JSON.stringify({ addons: ["kafka"] }));
-  const ws = await Workspace.open(root, [kafka]);
+  writeFileSync(join(root, "cartograph.json"), JSON.stringify({ addons }));
+  const ws = await Workspace.open(root, [kafka, reliability([kafkaReliability])]);
   return toModelView(ws.registry, await ws.model("shop"));
 };
 
@@ -54,6 +55,15 @@ describe("layout", () => {
     expect(l.groups.find((g) => g.id === "orders-domain")?.ghost).toBe(true);
     expect(l.groups.find((g) => g.id === "payments-domain")?.ghost).toBe(false);
     expect(l.groups.some((g) => g.id === "iot")).toBe(false);
+  });
+
+  it("carries overlay badges onto the routes and reserves room for them", async () => {
+    const plain = await layout(await shop(), undefined, "RIGHT");
+    const lens = await layout(await shop(["kafka", "reliability"]), undefined, "RIGHT");
+    const id = "iot-gw>kafka.produces>iot-telemetry";
+    expect(plain.edges.find((e) => e.edge.id === id)!.badges).toEqual([]);
+    expect(lens.edges.find((e) => e.edge.id === id)!.badges.map((b) => b.text)).toEqual(["timeout 120s", "retry ∞ exp", "not idem"]);
+    for (const e of lens.edges) expect(e.labelAt, e.edge.id).toBeDefined();
   });
 
   it("auto picks the direction that shows the boxes biggest", async () => {

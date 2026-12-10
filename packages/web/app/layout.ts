@@ -1,6 +1,6 @@
 import ELK from "elkjs/lib/elk.bundled.js";
 import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
-import type { EdgeView, ElementView, ModelView } from "../src/protocol.ts";
+import type { BadgeView, EdgeView, ElementView, ModelView } from "../src/protocol.ts";
 
 /**
  * The model has no coordinates, on purpose: a picture is a render, never the source.
@@ -12,7 +12,13 @@ export const NODE_W = 224;
 export const NODE_H = 84;
 const GROUP_PAD = "[top=44,left=20,bottom=20,right=20]";
 const LABEL_H = 18;
+const BADGE_ROW_H = 20;
 const labelWidth = (s: string) => Math.ceil(s.length * 6.6) + 14;
+const badgeWidth = (b: BadgeView) => Math.ceil(b.text.length * 6.2) + 14;
+const badgesWidth = (bs: readonly BadgeView[]) => bs.reduce((w, b) => w + badgeWidth(b) + 4, 0);
+
+/** Every overlay's badges for one id, in add-on order. */
+export const badgesOf = (m: ModelView, id: string): BadgeView[] => m.overlays.flatMap((o) => o.badges[id] ?? []);
 
 export interface Point {
   x: number;
@@ -49,6 +55,8 @@ export interface PlacedEdge {
   readonly points: readonly Point[];
   readonly label: string;
   readonly labelAt?: Point;
+  /** Overlay badges, drawn under the label; ELK reserves room for them. */
+  readonly badges: readonly BadgeView[];
   readonly dashed: boolean;
   readonly ghost: boolean;
 }
@@ -138,7 +146,10 @@ export const layout = async (m: ModelView, scope: string | undefined, direction:
     ],
     edges: edges.map((e): ElkExtendedEdge => {
       const [s, t] = flow(e);
-      return { id: e.id, sources: [s], targets: [t], labels: [{ id: `${e.id}:l`, text: label(e), width: labelWidth(label(e)), height: LABEL_H }] };
+      const bs = badgesOf(m, e.id);
+      const width = Math.max(labelWidth(label(e)), badgesWidth(bs));
+      const height = LABEL_H + (bs.length ? BADGE_ROW_H : 0);
+      return { id: e.id, sources: [s], targets: [t], labels: [{ id: `${e.id}:l`, text: label(e), width, height }] };
     }),
   };
 
@@ -189,6 +200,7 @@ export const layout = async (m: ModelView, scope: string | undefined, direction:
       target,
       points,
       label: label(edge),
+      badges: badgesOf(m, edge.id),
       ...(l && l.x !== undefined && l.y !== undefined ? { labelAt: { x: l.x + (l.width ?? 0) / 2, y: l.y + (l.height ?? 0) / 2 } } : {}),
       dashed: m.edgeKinds[edge.kind]?.dashed ?? false,
       ghost: ghosts.has(edge.from) || ghosts.has(edge.to),

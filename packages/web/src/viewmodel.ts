@@ -53,6 +53,7 @@ export const toModelView = (reg: Registry, m: Model): ModelView => {
     ...(el.group !== undefined ? { group: el.group } : {}),
     props: propViews(reg, el.kind, reg.resolve(el), reg.defaulted(el)),
   });
+  const findings = reg.validate(m);
   return {
     name: m.name,
     version: m.version,
@@ -65,13 +66,14 @@ export const toModelView = (reg: Registry, m: Model): ModelView => {
       const e = m.edges.get(id)!;
       return { id, kind: e.kind, from: e.from, to: e.to, props: propViews(reg, e.kind, e.props) };
     }),
-    findings: reg.validate(m).map((f) => ({
+    findings: findings.map((f) => ({
       severity: f.severity,
       rule: f.rule,
       subjects: f.subjects,
       message: f.message,
       ...(f.fix ? { fix: f.fix } : {}),
     })),
+    overlays: reg.overlays(m, findings),
     kinds,
     edgeKinds,
     addons: reg.addons.map((a) => ({ id: a.id, doc: a.doc })),

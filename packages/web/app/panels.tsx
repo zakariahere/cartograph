@@ -1,7 +1,8 @@
 import type React from "react";
 import { type ReactNode, useMemo, useState } from "react";
-import type { ActivityEntry, EdgeView, ElementView, FindingView, ModelView, PropView, Severity } from "../src/protocol.ts";
-import type { Selection } from "./canvas.tsx";
+import type { ActivityEntry, EdgeView, ElementView, FindingView, ModelView, OverlayView, PropView, ScorecardView, Severity } from "../src/protocol.ts";
+import { Badges, type Selection } from "./canvas.tsx";
+import { badgesOf } from "./layout.ts";
 
 const SEV_LABEL: Record<Severity, string> = { error: "Error", warn: "Warning", info: "Info" };
 
@@ -150,6 +151,32 @@ const Finding = ({ f, model, onSelect }: { f: FindingView; model: ModelView; onS
   </article>
 );
 
+/** A kind's own props, then each cross-cutting add-on's "addon:key" props under its own heading. */
+const AllProps = ({ props, model, id }: { props: readonly PropView[]; model: ModelView; id: string }) => {
+  const nsOf = (k: string) => (k.indexOf(":") > 0 ? k.slice(0, k.indexOf(":")) : "");
+  const own = props.filter((p) => nsOf(p.key) === "");
+  const spaces = [...new Set(props.map((p) => nsOf(p.key)).filter(Boolean))];
+  const badges = badgesOf(model, id);
+  return (
+    <>
+      <section>
+        <h3 className="cg-h">Properties</h3>
+        <Props props={own} />
+      </section>
+      {(spaces.length > 0 || badges.length > 0) && (
+        <section>
+          <h3 className="cg-h">{spaces.length === 1 ? sentence(spaces[0]!) : (model.overlays.filter((o) => o.badges[id]?.length).map((o) => o.title).join(" · ") || "Cross-cutting")}</h3>
+          {badges.length > 0 && <Badges badges={badges} className="insp__badges" />}
+          {spaces.map((ns) => (
+            <Props key={ns} props={props.filter((p) => nsOf(p.key) === ns).map((p) => ({ ...p, key: spaces.length === 1 ? p.key.slice(ns.length + 1) : p.key }))} />
+          ))}
+          {spaces.length === 0 && <p className="muted small">Nothing declared: these come from the add-ons' defaults.</p>}
+        </section>
+      )}
+    </>
+  );
+};
+
 const Props = ({ props }: { props: readonly PropView[] }) =>
   props.length === 0 ? (
     <p className="muted small">No properties.</p>
@@ -226,10 +253,7 @@ export const Inspector = ({ model, selection, onSelect, onScope, onClose }: Insp
             ))}
           </section>
         )}
-        <section>
-          <h3 className="cg-h">Properties</h3>
-          <Props props={el.props} />
-        </section>
+        <AllProps props={el.props} model={model} id={el.id} />
         <section>
           <h3 className="cg-h">Connections <span className="cg-h__n">{edges.length}</span></h3>
           {edges.length === 0 && <p className="muted small">Not connected to anything.</p>}
@@ -265,10 +289,7 @@ export const Inspector = ({ model, selection, onSelect, onScope, onClose }: Insp
         {findingsOn(e.id).map((f, i) => (
           <Finding key={i} f={f} model={model} onSelect={onSelect} />
         ))}
-        <section>
-          <h3 className="cg-h">Properties</h3>
-          <Props props={e.props} />
-        </section>
+        <AllProps props={e.props} model={model} id={e.id} />
         <ReadOnlyNote />
       </div>
     );
@@ -356,29 +377,47 @@ const ReadOnlyNote = () => (
 
 // ---------------------------------------------------------------- overview
 
+/** "findings", "activity", or the id of an add-on whose overlay has scorecards. */
+export type Tab = string;
+
 interface OverviewProps {
   model: ModelView;
   activity: readonly ActivityEntry[];
-  tab: "findings" | "activity";
-  onTab: (t: "findings" | "activity") => void;
+  tab: Tab;
+  onTab: (t: Tab) => void;
   onSelect: (s: Selection) => void;
   onFlash: (ids: readonly string[]) => void;
+  /** The scorecard in the spotlight, as "addon/id". */
+  spot?: string;
+  onSpot: (addon: string, card: ScorecardView | undefined) => void;
   now: number;
 }
 
-export const Overview = ({ model, activity, tab, onTab, onSelect, onFlash, now }: OverviewProps) => {
+export const Overview = ({ model, activity, tab, onTab, onSelect, onFlash, spot, onSpot, now }: OverviewProps) => {
   const count = (s: Severity) => model.findings.filter((f) => f.severity === s).length;
+  const graded = model.overlays.filter((o) => o.scorecards.length > 0);
+  const current = graded.find((o) => o.addon === tab);
   return (
     <div className="overview">
       <div className="tabs" role="tablist">
         <button role="tab" aria-selected={tab === "findings"} className={tab === "findings" ? "is-active" : ""} onClick={() => onTab("findings")}>
           Findings <span className="tab__n">{model.findings.length}</span>
         </button>
+        {graded.map((o) => {
+          const worst = [...o.scorecards].sort((a, b) => a.score - b.score)[0]!;
+          return (
+            <button key={o.addon} role="tab" aria-selected={tab === o.addon} className={tab === o.addon ? "is-active" : ""} onClick={() => onTab(o.addon)}>
+              {o.title} <span className={`tab__n grade-${worst.grade}`}>{worst.grade}</span>
+            </button>
+          );
+        })}
         <button role="tab" aria-selected={tab === "activity"} className={tab === "activity" ? "is-active" : ""} onClick={() => onTab("activity")}>
           Activity <span className="tab__n">v{model.version}</span>
         </button>
       </div>
-      {tab === "findings" ? (
+      {current ? (
+        <Scorecards overlay={current} model={model} spot={spot} onSpot={onSpot} onSelect={onSelect} />
+      ) : tab === "findings" ? (
         <div className="overview__body">
           <p className="overview__lede">
             {model.findings.length === 0
@@ -416,6 +455,85 @@ export const Overview = ({ model, activity, tab, onTab, onSelect, onFlash, now }
           </ol>
         </div>
       )}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------- scorecards
+
+const MARK = { pass: "✓", fail: "✕", "n/a": "–" } as const;
+
+const Scorecards = ({
+  overlay,
+  model,
+  spot,
+  onSpot,
+  onSelect,
+}: {
+  overlay: OverlayView;
+  model: ModelView;
+  spot?: string;
+  onSpot: (addon: string, card: ScorecardView | undefined) => void;
+  onSelect: (s: Selection) => void;
+}) => {
+  const nameOf = (id: string) => model.elements.find((e) => e.id === id)?.name ?? id;
+  return (
+    <div className="overview__body">
+      <p className="overview__lede">
+        Each flow starts where data enters and follows it downstream, graded on the practices that apply to it. Worst first. Click a flow to light it up on the map.
+      </p>
+      {overlay.scorecards.map((c) => {
+        const key = `${overlay.addon}/${c.id}`;
+        const active = spot === key;
+        const applicable = c.items.filter((i) => i.status !== "n/a");
+        const passed = applicable.filter((i) => i.status === "pass").length;
+        const shown = active ? applicable : applicable.filter((i) => i.status === "fail");
+        const na = c.items.filter((i) => i.status === "n/a");
+        return (
+          <article key={c.id} className={`score grade-${c.grade}${active ? " is-active" : ""}`}>
+            <button className="score__head" onClick={() => onSpot(overlay.addon, active ? undefined : c)} aria-pressed={active}>
+              <span className={`score__grade grade-${c.grade}`}>{c.grade}</span>
+              <span className="score__title">{c.title}</span>
+              <span className="score__n">
+                {passed}/{applicable.length}
+              </span>
+            </button>
+            <div className="score__bar" aria-hidden="true">
+              <span style={{ width: `${Math.round(c.score * 100)}%` }} />
+            </div>
+            {shown.length > 0 && (
+              <ul className="score__items">
+                {shown.map((i) => (
+                  <li key={i.label} className={`score__item is-${i.status}`}>
+                    <span className="score__mark" aria-label={i.status}>
+                      {MARK[i.status]}
+                    </span>
+                    <div>
+                      <div className="score__label">
+                        {i.label} {i.ref && <code>{i.ref}</code>}
+                      </div>
+                      {i.detail && <p className="score__detail">{i.detail}</p>}
+                      {i.subjects && i.status === "fail" && (
+                        <div className="chips">
+                          {i.subjects
+                            .filter((s) => model.elements.some((e) => e.id === s))
+                            .map((s) => (
+                              <button key={s} className="bk-tag chip" onClick={() => onSelect({ type: "element", id: s })}>
+                                {nameOf(s)}
+                              </button>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {active && na.length > 0 && <p className="muted small score__na">Does not apply here: {na.map((i) => i.label.toLowerCase()).join(", ")}.</p>}
+            {!active && passed > 0 && <p className="muted small score__na">{passed} passing. Click to see them.</p>}
+          </article>
+        );
+      })}
     </div>
   );
 };

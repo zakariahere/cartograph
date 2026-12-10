@@ -69,6 +69,40 @@ export interface FindingView {
   readonly fix?: string;
 }
 
+export type Tone = "good" | "warn" | "bad" | "info";
+
+export interface BadgeView {
+  readonly text: string;
+  readonly tone: Tone;
+  readonly title?: string;
+}
+
+export interface ScoreItemView {
+  readonly label: string;
+  readonly status: "pass" | "fail" | "n/a";
+  readonly ref?: string;
+  readonly detail?: string;
+  readonly subjects?: readonly string[];
+}
+
+export interface ScorecardView {
+  readonly id: string;
+  readonly title: string;
+  /** 0..1 */
+  readonly score: number;
+  readonly grade: string;
+  readonly subjects: readonly string[];
+  readonly items: readonly ScoreItemView[];
+}
+
+/** What one add-on draws over the model: badges by element or edge id, and graded scorecards. */
+export interface OverlayView {
+  readonly addon: string;
+  readonly title: string;
+  readonly badges: Readonly<Record<string, readonly BadgeView[]>>;
+  readonly scorecards: readonly ScorecardView[];
+}
+
 export interface ModelView {
   readonly name: string;
   readonly version: number;
@@ -76,6 +110,7 @@ export interface ModelView {
   readonly elements: readonly ElementView[];
   readonly edges: readonly EdgeView[];
   readonly findings: readonly FindingView[];
+  readonly overlays: readonly OverlayView[];
   readonly kinds: Readonly<Record<string, KindInfo>>;
   readonly edgeKinds: Readonly<Record<string, EdgeKindInfo>>;
   readonly addons: readonly { id: string; doc: string }[];

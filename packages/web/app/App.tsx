@@ -5,7 +5,7 @@ import { api, useLive } from "./api.ts";
 import { Canvas, type Selection } from "./canvas.tsx";
 import { type Direction, type Layout, layoutFor } from "./layout.ts";
 import { SignalPaths, ZBMonogram } from "./brand/identity.tsx";
-import { Inspector, Overview, Sidebar } from "./panels.tsx";
+import { Inspector, Overview, Sidebar, type Tab } from "./panels.tsx";
 
 type Theme = "light" | "dark";
 
@@ -34,7 +34,9 @@ export const App = () => {
   const [scope, setScope] = useState<string | undefined>(params.get("scope") ?? undefined);
   const focusIds = params.get("focus")?.split(",").filter(Boolean) ?? [];
   const [selection, setSelection] = useState<Selection>(focusIds.length === 1 ? { type: "element", id: focusIds[0]! } : null);
-  const [tab, setTab] = useState<"findings" | "activity">("findings");
+  const [tab, setTab] = useState<Tab>("findings");
+  const [spot, setSpot] = useState<{ key: string; ids: ReadonlySet<string> }>();
+  const [overlaysOn, setOverlaysOn] = useState(localStorage.getItem("cartograph.overlays") !== "off");
   const [flashing, flash] = useTimedSet();
   const [pointed, point] = useTimedSet();
   const [pointer, setPointer] = useState<{ by: string; ids: readonly string[] }>();
@@ -85,13 +87,25 @@ export const App = () => {
     if (name) void reload(name);
   }, [name, reload]);
 
+  // what the map draws: the model, with or without the add-ons' overlay badges
+  const drawn = useMemo(() => (model && !overlaysOn ? { ...model, overlays: [] } : model), [model, overlaysOn]);
+
+  // a scorecard in the spotlight follows the model: it goes when its flow does
+  useEffect(() => {
+    if (!spot || !model) return;
+    const [addon, id] = spot.key.split("/");
+    const card = model.overlays.find((o) => o.addon === addon)?.scorecards.find((c) => c.id === id);
+    setSpot(card ? { key: spot.key, ids: new Set(card.subjects) } : undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model]);
+
   // layout follows the model, the scope and the direction; the viewport refits only when those last two change
   const layoutKey = useRef("");
   useEffect(() => {
     if (!model) return;
     let live = true;
     const st = stageRef.current;
-    layoutFor(model, scope, dir, { w: st?.clientWidth ?? 1000, h: st?.clientHeight ?? 700 })
+    layoutFor(drawn!, scope, dir, { w: st?.clientWidth ?? 1000, h: st?.clientHeight ?? 700 })
       .then((l) => {
         if (!live) return;
         setLay(l);
@@ -106,7 +120,7 @@ export const App = () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, scope, dir]);
+  }, [model, scope, dir, overlaysOn]);
 
   const chooseDir = (d: Direction | "auto") => {
     if (d === "auto") localStorage.removeItem("cartograph.direction");
@@ -178,6 +192,7 @@ export const App = () => {
         if (typing) (e.target as HTMLInputElement).blur();
         setQuery("");
         setSelection(null);
+        setSpot(undefined);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -319,7 +334,8 @@ export const App = () => {
           {model && lay && model.elements.length > 0 && (
             <ReactFlowProvider>
               <Canvas
-                model={model}
+                model={drawn!}
+                {...(spot ? { spotlight: spot.ids } : {})}
                 layout={lay}
                 selection={selection}
                 onSelect={select}
@@ -362,6 +378,19 @@ export const App = () => {
               <b>{pointer.by}</b> is pointing at {pointer.ids.map((id) => model?.elements.find((e) => e.id === id)?.name ?? id).join(", ")}
             </div>
           )}
+          {lay && model && model.overlays.length > 0 && (
+            <button
+              className="bk-seg__btn cg-overlays"
+              aria-pressed={overlaysOn}
+              onClick={() => {
+                localStorage.setItem("cartograph.overlays", overlaysOn ? "off" : "on");
+                setOverlaysOn(!overlaysOn);
+              }}
+              title={`Show what ${model.overlays.map((o) => o.title.toLowerCase()).join(" and ")} say about each route`}
+            >
+              {model.overlays.map((o) => o.title).join(" · ")} badges
+            </button>
+          )}
           {lay && (
             <div className="bk-seg cg-dir" role="group" aria-label="Layout direction">
               {(["auto", "RIGHT", "DOWN"] as const).map((d) => (
@@ -392,7 +421,20 @@ export const App = () => {
           {model && selection ? (
             <Inspector model={model} selection={selection} onSelect={select} onScope={(g) => setScope(g)} onClose={() => setSelection(null)} />
           ) : model ? (
-            <Overview model={model} activity={activity} tab={tab} onTab={setTab} onSelect={select} onFlash={(ids) => (flash(ids, 2600), fit(ids))} now={now} />
+            <Overview
+              model={model}
+              activity={activity}
+              tab={tab}
+              onTab={(t) => (setTab(t), setSpot(undefined))}
+              onSelect={select}
+              onFlash={(ids) => (flash(ids, 2600), fit(ids))}
+              {...(spot ? { spot: spot.key } : {})}
+              onSpot={(addon, card) => {
+                setSpot(card ? { key: `${addon}/${card.id}`, ids: new Set(card.subjects) } : undefined);
+                if (card) fit(card.subjects.filter((s) => model.elements.some((e) => e.id === s)));
+              }}
+              now={now}
+            />
           ) : null}
         </aside>
       </main>

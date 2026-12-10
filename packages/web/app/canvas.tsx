@@ -15,8 +15,8 @@ import {
   useReactFlow,
 } from "@xyflow/react";
 import { type CSSProperties, memo, useEffect, useMemo, useRef, useState } from "react";
-import type { ElementView, FindingView, KindInfo, ModelView, Severity } from "../src/protocol.ts";
-import { type Layout, NODE_H, NODE_W, type Point } from "./layout.ts";
+import type { BadgeView, ElementView, FindingView, KindInfo, ModelView, Severity } from "../src/protocol.ts";
+import { type Layout, NODE_H, NODE_W, type Point, badgesOf } from "./layout.ts";
 
 export type Selection = { type: "element" | "edge" | "group"; id: string } | null;
 
@@ -24,10 +24,23 @@ type ElementData = {
   el: ElementView;
   kind?: KindInfo;
   findings: readonly FindingView[];
+  badges: readonly BadgeView[];
   ghost: boolean;
 };
 type GroupData = { name: string; id: string; count: number; depth: number; ghost: boolean; worst?: Severity };
-type FlowEdgeData = { points: readonly Point[]; label: string; labelAt?: Point; dashed: boolean; ghost: boolean };
+type FlowEdgeData = { points: readonly Point[]; label: string; labelAt?: Point; badges: readonly BadgeView[]; dashed: boolean; ghost: boolean; dim: boolean };
+
+/** Overlay badges: what protects a route or a box, and what is missing. */
+export const Badges = ({ badges, className = "" }: { badges: readonly BadgeView[]; className?: string }) =>
+  badges.length === 0 ? null : (
+    <span className={`cg-badges ${className}`}>
+      {badges.map((b, i) => (
+        <span key={i} className={`cg-ob tone-${b.tone}`} title={b.title ?? b.text}>
+          {b.text}
+        </span>
+      ))}
+    </span>
+  );
 
 type ElementNode = Node<ElementData, "element">;
 type GroupNode = Node<GroupData, "group">;
@@ -49,7 +62,7 @@ const summary = (el: ElementView): string =>
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const ElementBox = memo(({ data }: NodeProps<ElementNode>) => {
-  const { el, kind, findings } = data;
+  const { el, kind, findings, badges } = data;
   const sev = worst(findings);
   const style = {
     "--k-stroke": kind?.stroke ?? "var(--border-strong)",
@@ -69,6 +82,7 @@ const ElementBox = memo(({ data }: NodeProps<ElementNode>) => {
           <span className="bk-sr-only">{findings.length === 1 ? " finding" : " findings"}</span>
         </span>
       )}
+      <Badges badges={badges} className="box__badges" />
       <Handle type="source" position={Position.Right} isConnectable={false} />
     </div>
   );
@@ -118,8 +132,9 @@ const FlowEdgeView = memo(({ id, data, markerEnd, selected }: EdgeProps<FlowEdge
       <path d={path} className="flow-edge__hit" fill="none" />
       {data.labelAt && (
         <EdgeLabelRenderer>
-          <div className="edge-label" style={{ transform: `translate(-50%, -50%) translate(${data.labelAt.x}px, ${data.labelAt.y}px)` }}>
-            {data.label}
+          <div className={`edge-label-stack${data.dim ? " dim" : ""}`} style={{ transform: `translate(-50%, -50%) translate(${data.labelAt.x}px, ${data.labelAt.y}px)` }}>
+            <span className="edge-label">{data.label}</span>
+            <Badges badges={data.badges} />
           </div>
         </EdgeLabelRenderer>
       )}
@@ -143,9 +158,11 @@ export interface CanvasProps {
   /** Bumped to ask for a zoom to fit, with the ids to fit (all when empty). */
   readonly fitRequest: { n: number; ids: readonly string[] };
   readonly theme: "light" | "dark";
+  /** Ids an overlay puts in the spotlight (a flow): the rest steps back while nothing is selected. */
+  readonly spotlight?: ReadonlySet<string>;
 }
 
-export const Canvas = ({ model, layout, selection, onSelect, onScope, flashing, pointed, fitRequest, theme }: CanvasProps) => {
+export const Canvas = ({ model, layout, selection, onSelect, onScope, flashing, pointed, fitRequest, theme, spotlight }: CanvasProps) => {
   const findingsBy = useMemo(() => {
     const m = new Map<string, FindingView[]>();
     for (const f of model.findings) {
@@ -157,7 +174,7 @@ export const Canvas = ({ model, layout, selection, onSelect, onScope, flashing, 
 
   // the neighbourhood of the selection stays lit, the rest steps back
   const focus = useMemo(() => {
-    if (!selection) return undefined;
+    if (!selection) return spotlight && spotlight.size ? { ids: spotlight, edges: spotlight } : undefined;
     if (selection.type === "element") {
       const ids = new Set([selection.id]);
       const edges = new Set<string>();
@@ -173,7 +190,7 @@ export const Canvas = ({ model, layout, selection, onSelect, onScope, flashing, 
       return e ? { ids: new Set([e.from, e.to]), edges: new Set([e.id]) } : undefined;
     }
     return undefined;
-  }, [selection, model]);
+  }, [selection, model, spotlight]);
 
   const nodes = useMemo<(ElementNode | GroupNode)[]>(() => {
     const groups: GroupNode[] = [...layout.groups]
@@ -200,7 +217,7 @@ export const Canvas = ({ model, layout, selection, onSelect, onScope, flashing, 
         ...(p.parent ? { parentId: `g:${p.parent}` } : {}),
         width: NODE_W,
         height: NODE_H,
-        data: { el: p.el, ...(model.kinds[p.el.kind] ? { kind: model.kinds[p.el.kind]! } : {}), findings: findingsBy.get(p.el.id) ?? [], ghost: p.ghost },
+        data: { el: p.el, ...(model.kinds[p.el.kind] ? { kind: model.kinds[p.el.kind]! } : {}), findings: findingsBy.get(p.el.id) ?? [], badges: badgesOf(model, p.el.id), ghost: p.ghost },
         draggable: false,
         selected: selection?.type === "element" && selection.id === p.el.id,
         className: [p.ghost ? "ghost" : "", dim ? "dim" : "", flashing.has(p.el.id) ? "flash" : "", pointed.has(p.el.id) ? "pointed" : ""].join(" "),
@@ -220,7 +237,7 @@ export const Canvas = ({ model, layout, selection, onSelect, onScope, flashing, 
           type: "flow",
           source: e.source,
           target: e.target,
-          data: { points: e.points, label: e.label, ...(e.labelAt ? { labelAt: e.labelAt } : {}), dashed: e.dashed, ghost: e.ghost },
+          data: { points: e.points, label: e.label, ...(e.labelAt ? { labelAt: e.labelAt } : {}), badges: e.badges, dashed: e.dashed, ghost: e.ghost, dim: !!dim },
           selected: selection?.type === "edge" && selection.id === e.edge.id,
           markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
           className: [e.ghost ? "ghost" : "", dim ? "dim" : "", lit ? "lit" : "", flashing.has(e.edge.id) ? "flash" : "", pointed.has(e.edge.id) ? "pointed" : ""].join(" "),

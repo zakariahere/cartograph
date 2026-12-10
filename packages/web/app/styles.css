@@ -1013,3 +1013,185 @@ code {
     justify-self: stretch;
   }
 }
+
+/* Overlays: badges an add-on pins on routes and boxes (e.g. the reliability lens) */
+.edge-label-stack {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  pointer-events: none;
+}
+.edge-label-stack .edge-label {
+  position: static;
+}
+.cg-badges {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  pointer-events: auto;
+}
+.cg-ob {
+  padding: 0 6px;
+  font: 500 10.5px/16px var(--mono);
+  white-space: nowrap;
+  border-radius: var(--bk-radius-pill);
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  background: color-mix(in srgb, currentColor 8%, var(--surface-raised));
+  cursor: default;
+}
+.cg-ob.tone-good {
+  color: var(--success);
+}
+.cg-ob.tone-warn {
+  color: var(--warning);
+}
+.cg-ob.tone-bad {
+  color: var(--danger);
+  font-weight: 600;
+}
+.cg-ob.tone-info {
+  color: var(--text-muted);
+}
+.box__badges {
+  position: absolute;
+  left: 12px;
+  bottom: -9px;
+}
+/* labels live outside the edge's own element, so they step back on their own */
+.edge-label-stack.dim {
+  opacity: 0.25;
+}
+.insp__badges {
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.cg-overlays {
+  position: absolute;
+  top: 16px;
+  right: 216px;
+  z-index: 5;
+  padding: 6px 14px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--bk-radius-pill);
+}
+.cg-overlays[aria-pressed="false"] {
+  color: var(--text-muted);
+}
+
+/* Scorecards: one graded flow per card */
+.tab__n[class*="grade-"] {
+  padding: 0 6px;
+  border-radius: var(--bk-radius-pill);
+  font-weight: 600;
+}
+.grade-A {
+  --grade: var(--success);
+}
+.grade-B,
+.grade-C {
+  --grade: var(--accent);
+}
+.grade-D {
+  --grade: var(--warning);
+}
+.grade-E {
+  --grade: var(--danger);
+}
+.tab__n[class*="grade-"] {
+  color: var(--grade);
+  background: color-mix(in srgb, var(--grade) 12%, transparent);
+}
+.score {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--bk-radius-card, 10px);
+  background: var(--surface-raised);
+}
+.score.is-active {
+  border-color: var(--electric, var(--accent));
+  box-shadow: 0 0 0 1px var(--electric, var(--accent));
+}
+.score__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+}
+.score__grade {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  font: 600 16px/1 var(--display);
+  color: var(--grade);
+  border: 1.5px solid var(--grade);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--grade) 10%, transparent);
+}
+.score__title {
+  flex: 1;
+  font: 500 var(--bk-text-ui) var(--display);
+  color: var(--text);
+}
+.score__n {
+  font: 400 var(--bk-text-small) var(--mono);
+  color: var(--text-muted);
+}
+.score__bar {
+  height: 3px;
+  margin: 10px 0 4px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+.score__bar span {
+  display: block;
+  height: 100%;
+  background: var(--grade, var(--accent));
+}
+.score__items {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.score__item {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 6px;
+  padding: 7px 0;
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+.score__mark {
+  font-weight: 700;
+  line-height: 1.4;
+}
+.score__item.is-pass .score__mark {
+  color: var(--success);
+}
+.score__item.is-fail .score__mark {
+  color: var(--danger);
+}
+.score__label {
+  font-size: var(--bk-text-ui);
+  font-weight: 500;
+  color: var(--text);
+}
+.score__label code {
+  margin-left: 4px;
+  font: 400 10.5px var(--mono);
+  color: var(--text-muted);
+}
+.score__detail {
+  margin: 3px 0 6px;
+  font-size: var(--bk-text-small);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.score__na {
+  margin: 8px 0 0;
+}

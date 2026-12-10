@@ -78,6 +78,7 @@ describe("live web view", () => {
     expect(m.kinds["kafka.topic"]).toMatchObject({ label: "topic", stroke: "#315cfd" });
     expect(m.edgeKinds["kafka.consumes"]).toMatchObject({ reverse: true });
     expect(m.findings.some((f) => f.severity === "error" && f.subjects[0] === "iot-gw")).toBe(true);
+    expect(m.overlays).toEqual([]);
   });
 
   it("serves the app for unknown paths and refuses paths outside it", async () => {
