@@ -85,6 +85,7 @@ the core was tempted to learn Kafka, and what it does instead.
 
 ## Scripts
 
+- `npm run view` starts Cartograph and opens a local Excalidraw viewer of the `shop` model at http://127.0.0.1:8765/. Every reload asks the server for a fresh export, so changes made through the tools show up. Pass another model name with `npm run view -- <model>`.
 - `node scripts/example.mjs` rebuilds the example model over stdio, through the same tools Claude uses, then validates and draws it.
 - `node scripts/measure.mjs` rewrites `docs/measurements.md`.
 
