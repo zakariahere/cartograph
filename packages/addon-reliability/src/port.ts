@@ -1,0 +1,105 @@
+import type { Edge, Element, Model, RuleCtx } from "@cartograph/core";
+
+/**
+ * The port: the reliability vocabulary every domain add-on maps its kinds onto.
+ * It is deliberately small and domain-free. The lens reasons only in these words;
+ * what "acks=1" or "poison.strategy" mean stays in the domain's adapter.
+ */
+
+/** service: runs code and has instances. buffer: holds messages between services. infra: anything else (ignored). */
+export type NodeRole = "service" | "buffer" | "infra";
+
+/**
+ * call: synchronous request/response. send: asynchronous write to a buffer.
+ * receive: a service reading a buffer. dead-letter: where a receiver parks what it cannot process.
+ */
+export type EdgeRole = "call" | "send" | "receive" | "dead-letter";
+
+export type Backoff = "none" | "fixed" | "exponential";
+export type Delivery = "at-most-once" | "at-least-once" | "exactly-once";
+export type FailurePath = "dead-letter" | "skip" | "stop" | "none";
+
+/**
+ * What the lens knows about one element or edge. Absent means "not declared", which the lens
+ * treats as "not there": a design that does not say it retries does not retry.
+ */
+export interface Facts {
+  readonly critical?: boolean;
+  /** A duration such as "2s", or "none". */
+  readonly timeout?: string;
+  /** Retries after the first attempt. Infinity: retried until the timeout. */
+  readonly retries?: number;
+  readonly backoff?: Backoff;
+  readonly idempotent?: boolean;
+  readonly circuitBreaker?: boolean;
+  readonly fallback?: string;
+  readonly delivery?: Delivery;
+  readonly failurePath?: FailurePath;
+  /** Copies of the data that survive a node loss. */
+  readonly replicas?: number;
+  /** True when a write is acknowledged only once it is replicated. */
+  readonly durableWrites?: boolean;
+  /** How long a buffer keeps messages: a duration, or "infinite". */
+  readonly retention?: string;
+  readonly instances?: number;
+  readonly bulkhead?: boolean;
+  /** Lag at which someone is alerted or backpressure applies, e.g. "5m". */
+  readonly maxLag?: string;
+  /** Where a value came from when it is not explicit, e.g. { timeout: "delivery.timeout.ms default" }. */
+  readonly source?: Readonly<Partial<Record<FactKey, string>>>;
+}
+
+export type FactKey = Exclude<keyof Facts, "source">;
+
+/** The Well-Architected reliability practices the lens scores against. */
+export const PRACTICES = {
+  "REL05-BP05": "Client timeouts",
+  "REL05-BP03": "Limited retries with backoff",
+  "REL04-BP04": "Idempotent operations",
+  "REL05-BP01": "Graceful degradation",
+  REL05: "A failure path for bad messages",
+  "REL05-BP04": "Bounded, watched queues",
+  REL10: "Fault isolation (bulkheads)",
+  REL11: "Redundancy and durability",
+} as const;
+
+export type PracticeId = keyof typeof PRACTICES;
+
+export const CHECK_IDS = [
+  "reliability.no-timeout",
+  "reliability.no-retry-policy",
+  "reliability.retry-no-backoff",
+  "reliability.retry-not-idempotent",
+  "reliability.no-circuit-breaker",
+  "reliability.no-failure-path",
+  "reliability.unwatched-backlog",
+  "reliability.no-bulkhead",
+  "reliability.single-instance",
+  "reliability.not-durable",
+] as const;
+
+export type CheckId = (typeof CHECK_IDS)[number];
+
+export interface EdgeMapping {
+  readonly role: EdgeRole;
+  /** True when data flows from the edge's `to` to its `from` (e.g. "group consumes topic"). */
+  readonly reverse?: boolean;
+}
+
+/**
+ * The adapter: one per domain add-on, written by that add-on, because the domain knows its own
+ * defaults and semantics. The lens never names a domain kind; it only reads adapters.
+ */
+export interface Adapter {
+  /** The add-on whose kinds this adapter maps. */
+  readonly addon: string;
+  readonly nodes: Readonly<Record<string, NodeRole>>;
+  readonly edges: Readonly<Record<string, EdgeMapping>>;
+  /** Facts the domain implies for an element or edge, its defaults included. The lens's facet props override them. */
+  facts(target: Element | Edge, m: Model, ctx: RuleCtx): Facts;
+  /**
+   * Lens checks this add-on's own rules already make, more precisely. The lens skips them on this
+   * add-on's kinds and scores the listed rules' findings in their place, so no rule runs twice.
+   */
+  readonly refines?: Readonly<Partial<Record<CheckId, readonly string[]>>>;
+}
