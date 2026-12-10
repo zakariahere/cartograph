@@ -1,4 +1,5 @@
 export * from "./addon.ts";
+export * from "./comments.ts";
 export * from "./jsonl.ts";
 export * from "./live.ts";
 export * from "./model.ts";

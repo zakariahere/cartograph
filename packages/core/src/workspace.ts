@@ -4,6 +4,7 @@ import { appendFile, lstat, mkdir, readFile, readdir, realpath, rename, writeFil
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import type { AddOn } from "./addon.ts";
+import { Comments } from "./comments.ts";
 import { ParseError, parseLog, parseModel, serializeEnvelope, serializeModel } from "./jsonl.ts";
 import { type LiveChannel, noopLiveChannel } from "./live.ts";
 import { type Model, emptyModel, isValidId } from "./model.ts";
@@ -94,7 +95,7 @@ export const safeWriteFile = async (root: string, target: string, content: strin
 };
 
 /** Appends to a file that must not be a symlink. */
-const safeAppend = async (root: string, target: string, content: string): Promise<void> => {
+export const safeAppend = async (root: string, target: string, content: string): Promise<void> => {
   await assertInsideRoot(root, target);
   await mkdir(dirname(target), { recursive: true });
   await assertInsideRoot(root, target);
@@ -128,6 +129,7 @@ export class Workspace {
   private readonly loaded = new Map<string, Loaded>();
   private queue: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<ChangeListener>();
+  private commentStore: Comments | undefined;
 
   constructor(
     readonly root: string,
@@ -155,6 +157,11 @@ export class Workspace {
   /** Absolute folder of the committed snapshots. */
   get modelsDir(): string {
     return join(this.root, this.config.models);
+  }
+
+  /** Comment threads pinned to the models' elements, kept next to the snapshots. */
+  get comments(): Comments {
+    return (this.commentStore ??= new Comments(this.root, this.modelsDir, this.now));
   }
 
   /** Names of the models loaded in this process. */

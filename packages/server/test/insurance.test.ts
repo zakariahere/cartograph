@@ -35,7 +35,7 @@ describe("embedded-insurance example (docs/architecture/insurance.cg.jsonl)", ()
 
   it("adds one tool per add-on that earns one", async () => {
     const { client } = await connect();
-    const names = (await client.listTools()).tools.map((t) => t.name).filter((n) => !n.startsWith("model_"));
+    const names = (await client.listTools()).tools.map((t) => t.name).filter((n) => !n.startsWith("model_") && !n.startsWith("comment_"));
     expect(names.sort()).toEqual(["cqrs_trace", "kafka_check_ordering", "mongo_plan", "reliability_score"]);
   });
 

@@ -1,3 +1,2 @@
-* text=auto eol=lf
-*.cg.jsonl text eol=lf
-*.excalidraw text eol=lf
+# Comment files are append-only event logs: the union of two branches is the history of both.
+*.comments.jsonl merge=union

@@ -37,6 +37,9 @@ describe("example model (docs/architecture/shop.cg.jsonl)", () => {
   it("exposes the core tools, the export and the Kafka tool, nothing else", async () => {
     const { client } = await connect();
     expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual([
+      "comment_add",
+      "comment_list",
+      "comment_resolve",
       "export_excalidraw",
       "kafka_check_ordering",
       "model_diff",
@@ -91,7 +94,7 @@ describe("example model with the reliability lens", () => {
   it("adds reliability_score and nothing else", async () => {
     const { client } = await lens();
     const names = (await client.listTools()).tools.map((t) => t.name);
-    expect(names.filter((n) => !n.startsWith("model_") && n !== "export_excalidraw").sort()).toEqual(["kafka_check_ordering", "reliability_score"]);
+    expect(names.filter((n) => !n.startsWith("model_") && !n.startsWith("comment_") && n !== "export_excalidraw").sort()).toEqual(["kafka_check_ordering", "reliability_score"]);
   });
 
   it("adds its own gaps to model_validate, without repeating Kafka's", async () => {

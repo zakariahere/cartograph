@@ -44,7 +44,7 @@ describe("generic tools", () => {
   it("lists only core tools when the add-on has none", async () => {
     const { client } = await connect();
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(["model_diff", "model_get", "model_link", "model_outline", "model_query", "model_remove", "model_upsert", "model_validate"]);
+    expect(names).toEqual(["comment_add", "comment_list", "comment_resolve", "model_diff", "model_get", "model_link", "model_outline", "model_query", "model_remove", "model_upsert", "model_validate"]);
   });
 
   it("upsert answers with the changes and findings on them", async () => {
@@ -110,5 +110,36 @@ describe("generic tools", () => {
     expect(await call("model_link", { items: [{ from: "b", kind: "pipe", to: "a" }] })).toMatch(/cannot start at bin "b"/);
     expect(await call("model_get", { id: "box" })).toMatch(/not found: box/);
     expect(await call("model_upsert", { baseVersion: 3, items: [{ id: "a", name: "x" }] })).toMatch(/model is at v6, not v3/);
+  });
+});
+
+describe("comment tools", () => {
+  it("Claude reads, starts, answers and resolves threads people pinned in the view", async () => {
+    const { call, ws } = await connect();
+    await seed(call);
+    const t = await ws.comments.add("m", "Zak", "Why is a red?", { on: "a", name: "a" });
+    expect(await call("comment_list")).toBe(`${t.id} open on=a "a"\n  Zak: Why is a red?`);
+    expect(await call("comment_add", { replyTo: t.id, text: "Because size=9; it should be blue." })).toMatch(/claude: Because size=9/);
+    expect(await call("comment_resolve", { thread: t.id })).toMatch(new RegExp(`^${t.id} resolved`));
+    expect(await call("comment_list")).toBe("no open comments");
+    expect(await call("comment_list", { all: true, on: "a" })).toMatch(/Zak: Why is a red\?\n {2}claude: Because/);
+    expect(await call("comment_add", { on: "nope", text: "x" })).toBe('ERROR nothing to pin to at "nope"');
+    expect(await call("comment_add", { replyTo: "c-none", text: "x" })).toMatch(/ERROR no comment thread "c-none"/);
+    await call("model_remove", { ids: ["a"] });
+    expect(await call("comment_list", { all: true })).toMatch(/detached: its element was removed/);
+  });
+
+  it("onCall hears each successful call with its arguments", async () => {
+    const root = tmpRoot();
+    writeFileSync(join(root, "cartograph.json"), JSON.stringify({ addons: ["demo"] }));
+    const ws = await Workspace.open(root, [boxes]);
+    const heard: string[] = [];
+    const server = createServer({ workspace: ws, author: "claude", onCall: (t, a) => heard.push(`${t.name} ${JSON.stringify(a)}`) });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test", version: "1" });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    await client.callTool({ name: "model_upsert", arguments: { model: "m", items: [{ id: "x", kind: "box" }] } });
+    await client.callTool({ name: "model_get", arguments: { id: "nope" } });
+    expect(heard).toEqual([`model_upsert ${JSON.stringify({ items: [{ id: "x", kind: "box" }], model: "m" })}`]);
   });
 });
