@@ -1,0 +1,15 @@
+{
+  "name": "@cartograph/addon-mongo",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "zod": "^4.6.7",
+    "@cartograph/core": "*",
+    "@cartograph/addon-reliability": "*"
+  }
+}
