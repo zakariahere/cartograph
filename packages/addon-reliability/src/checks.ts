@@ -23,7 +23,7 @@ const isRetrying = (e: REdge) => (e.facts.retries ?? 0) > 0;
 const times = (n: number) => (n === Infinity ? "until the timeout" : `${n}x`);
 const touchesCritical = (g: Graph, n: RNode) =>
   n.facts.critical === true || g.edges.some((e) => e.critical && (e.src === n.el.id || e.dst === n.el.id));
-const verb: Record<REdge["role"], string> = { call: "calls", send: "writes to", receive: "reads", "dead-letter": "dead-letters to" };
+const verb: Record<REdge["role"], string> = { call: "calls", send: "writes to", receive: "reads", "dead-letter": "dead-letters to", handoff: "hands to" };
 
 /** Subjects of an edge finding: the service that acts, then the other end, then the edge. */
 const subjects = (e: REdge) => (e.role === "receive" ? [e.dst, e.src, e.edge.id] : [e.src, e.dst, e.edge.id]);
@@ -88,7 +88,7 @@ export const CHECKS: readonly Check[] = [
     "reliability.retry-no-backoff",
     "REL05-BP03",
     "Retries without backoff turn a brief outage into a retry storm that keeps the dependency down.",
-    (e) => e.role !== "dead-letter",
+    (e) => e.role !== "dead-letter" && e.role !== "handoff",
     (e) =>
       isRetrying(e) && (e.facts.backoff === undefined || e.facts.backoff === "none")
         ? {
@@ -121,8 +121,9 @@ export const CHECKS: readonly Check[] = [
   edgeCheck(
     "reliability.no-circuit-breaker",
     "REL05-BP01",
-    "A synchronous dependency with neither a circuit breaker nor a fallback makes the caller fail whenever it fails.",
-    (e) => e.role === "call",
+    "A synchronous dependency with neither a circuit breaker nor a fallback makes the caller fail whenever it fails. " +
+      "A caller that works off a buffer is exempt: nobody waits on it, so it degrades by falling behind.",
+    (e, g) => e.role === "call" && !g.edges.some((x) => x.role === "receive" && x.dst === e.src),
     (e) =>
       e.facts.circuitBreaker !== true && e.facts.fallback === undefined
         ? {
@@ -228,9 +229,9 @@ export const CHECKS: readonly Check[] = [
   {
     id: "reliability.not-durable",
     practice: "REL11",
-    doc: "A critical buffer must survive a node loss: at least 3 replicas, and writes acknowledged only once replicated.",
+    doc: "A critical buffer or store must survive a node loss: at least 3 replicas, and writes acknowledged only once replicated.",
     run: (g) => {
-      const buffers = [...g.nodes.values()].filter((n) => n.role === "buffer" && touchesCritical(g, n));
+      const buffers = [...g.nodes.values()].filter((n) => (n.role === "buffer" || n.role === "store") && touchesCritical(g, n));
       return {
         evaluated: buffers.map((n) => n.el.id),
         findings: buffers.flatMap((n): Finding[] => {
@@ -244,7 +245,7 @@ export const CHECKS: readonly Check[] = [
               message: `critical ${n.el.id} keeps ${r ?? "an undeclared number of"} replica(s): one node loss away from losing data`,
               fix: "3 replicas",
             });
-          for (const e of g.edges.filter((x) => x.role === "send" && x.dst === n.el.id && x.facts.durableWrites === false))
+          for (const e of g.edges.filter((x) => (x.role === "send" || x.role === "call") && x.dst === n.el.id && x.facts.durableWrites === false))
             out.push({
               severity: "error",
               rule: "reliability.not-durable",
@@ -266,7 +267,8 @@ export interface LensResult {
 
 /**
  * Runs every check, then drops what a domain already checks itself: a finding goes when the
- * adapter of the element it is shown on refines that check for that element's kind.
+ * adapter of one of the elements it names refines that check for that element's kind. A write
+ * from one domain into another domain's store is then left to the store's own rule.
  */
 export const runChecks = (g: Graph): LensResult => {
   const evaluated = new Map<CheckId, readonly string[]>();
@@ -275,10 +277,12 @@ export const runChecks = (g: Graph): LensResult => {
     const r = c.run(g);
     evaluated.set(c.id, r.evaluated);
     findings.push(
-      ...r.findings.filter((f) => {
-        const n = g.nodes.get(f.subjects[0]!);
-        return !n?.adapter.refines?.[c.id]?.kinds.includes(n.el.kind);
-      }),
+      ...r.findings.filter((f) =>
+        f.subjects.every((s) => {
+          const n = g.nodes.get(s);
+          return !n?.adapter.refines?.[c.id]?.kinds.includes(n.el.kind);
+        }),
+      ),
     );
   }
   return { findings, evaluated };

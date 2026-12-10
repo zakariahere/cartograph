@@ -6,14 +6,20 @@ import type { Edge, Element, Model, RuleCtx } from "@cartograph/core";
  * what "acks=1" or "poison.strategy" mean stays in the domain's adapter.
  */
 
-/** service: runs code and has instances. buffer: holds messages between services. infra: anything else (ignored). */
-export type NodeRole = "service" | "buffer" | "infra";
+/**
+ * service: runs code and has instances. buffer: holds messages between services (a topic, a queue).
+ * store: holds data at rest (a table, a collection), written and read by calls.
+ * message: a message type (a command, an event, a query) with no runtime of its own: flows pass
+ * through it and no node check applies to it. infra: anything else (ignored).
+ */
+export type NodeRole = "service" | "buffer" | "store" | "message" | "infra";
 
 /**
  * call: synchronous request/response. send: asynchronous write to a buffer.
  * receive: a service reading a buffer. dead-letter: where a receiver parks what it cannot process.
+ * handoff: an in-process step with no network hop and no buffer: it carries a flow and takes no check.
  */
-export type EdgeRole = "call" | "send" | "receive" | "dead-letter";
+export type EdgeRole = "call" | "send" | "receive" | "dead-letter" | "handoff";
 
 export type Backoff = "none" | "fixed" | "exponential";
 export type Delivery = "at-most-once" | "at-least-once" | "exactly-once";
@@ -86,6 +92,8 @@ export interface EdgeMapping {
   readonly reverse?: boolean;
 }
 
+export type EdgeMapper = (edge: Edge, m: Model, ctx: RuleCtx) => EdgeMapping | undefined;
+
 /**
  * The adapter: one per domain add-on, written by that add-on, because the domain knows its own
  * defaults and semantics. The lens never names a domain kind; it only reads adapters.
@@ -94,9 +102,18 @@ export interface Adapter {
   /** The add-on whose kinds this adapter maps. */
   readonly addon: string;
   readonly nodes: Readonly<Record<string, NodeRole>>;
-  readonly edges: Readonly<Record<string, EdgeMapping>>;
+  /**
+   * Edge kinds, mapped once, or per edge when the role depends on the design: a command sent
+   * synchronously is a call, the same kind sent through a queue is a send. undefined: ignore this edge.
+   */
+  readonly edges: Readonly<Record<string, EdgeMapping | EdgeMapper>>;
   /** Facts the domain implies for an element or edge, its defaults included. The lens's facet props override them. */
   facts(target: Element | Edge, m: Model, ctx: RuleCtx): Facts;
+  /**
+   * Facts this domain implies for a call or send from another domain that ends at one of its
+   * nodes: the defaults of its own client or driver. They fill what the edge's adapter leaves open.
+   */
+  inbound?(edge: Edge, role: EdgeRole, m: Model, ctx: RuleCtx): Facts;
   /** Lens checks this add-on's own rules already make, more precisely. */
   readonly refines?: Readonly<Partial<Record<CheckId, Refinement>>>;
 }

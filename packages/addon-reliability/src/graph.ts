@@ -1,6 +1,6 @@
 import { type Edge, type Element, type Model, type Props, type RuleCtx, byKey } from "@cartograph/core";
 import { z } from "zod";
-import type { Adapter, EdgeRole, FactKey, Facts, NodeRole } from "./port.ts";
+import type { Adapter, EdgeMapping, EdgeRole, FactKey, Facts, NodeRole } from "./port.ts";
 
 export const LENS = "reliability";
 
@@ -37,6 +37,9 @@ const FACET_TO_FACT: Record<keyof typeof facetProps.shape, FactKey> = {
   bulkhead: "bulkhead",
   "max-lag": "maxLag",
 };
+
+/** What the edge's own domain says wins over what the receiving domain's client defaults imply. */
+const under = (base: Facts, top: Facts): Facts => ({ ...base, ...top, source: { ...(base.source ?? {}), ...(top.source ?? {}) } });
 
 /** Explicit facet props win over what the domain implies; their source becomes "declared". */
 const merge = (implied: Facts, declared: Props): Facts => {
@@ -96,9 +99,16 @@ export const buildGraph = (m: Model, ctx: RuleCtx, adapters: readonly Adapter[])
     const edge = m.edges.get(id)!;
     const a = edgeAdapter.get(edge.kind);
     if (!a || !nodes.has(edge.from) || !nodes.has(edge.to)) continue;
-    const map = a.edges[edge.kind]!;
+    const mapping = a.edges[edge.kind]!;
+    const map: EdgeMapping | undefined = typeof mapping === "function" ? mapping(edge, m, ctx) : mapping;
+    if (!map) continue;
     const [src, dst] = map.reverse ? [edge.to, edge.from] : [edge.from, edge.to];
-    const facts = merge(a.facts(edge, m, ctx), ctx.facet(edge, LENS));
+    const target = nodes.get(dst)!.adapter;
+    const implied =
+      target !== a && target.inbound && (map.role === "call" || map.role === "send")
+        ? under(target.inbound(edge, map.role, m, ctx), a.facts(edge, m, ctx))
+        : a.facts(edge, m, ctx);
+    const facts = merge(implied, ctx.facet(edge, LENS));
     const critical = facts.critical ?? (nodes.get(src)!.facts.critical === true || nodes.get(dst)!.facts.critical === true);
     edges.push({ edge, role: map.role, src, dst, facts, adapter: a, critical });
   }
