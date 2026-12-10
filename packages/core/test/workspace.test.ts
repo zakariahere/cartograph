@@ -132,6 +132,24 @@ describe("workspace", () => {
   });
 });
 
+describe("workspace config", () => {
+  it("refuses folders outside the workspace root", async () => {
+    for (const bad of [{ models: "../elsewhere" }, { opLog: "C:/Windows/Temp" }, { opLog: "/tmp/x" }]) {
+      const root = tmpRoot();
+      writeFileSync(join(root, "cartograph.json"), JSON.stringify({ addons: ["demo"], ...bad }));
+      await expect(Workspace.open(root, [boxes])).rejects.toThrow(/inside the workspace/);
+    }
+  });
+
+  it("refuses unknown keys and unknown add-ons", async () => {
+    const root = tmpRoot();
+    writeFileSync(join(root, "cartograph.json"), JSON.stringify({ addons: ["nope"] }));
+    await expect(Workspace.open(root, [boxes])).rejects.toThrow(/unknown add-on "nope"/);
+    writeFileSync(join(root, "cartograph.json"), JSON.stringify({ addon: ["demo"] }));
+    await expect(Workspace.open(root, [boxes])).rejects.toThrow(/cartograph.json/);
+  });
+});
+
 describe("the core is domain-free", () => {
   it("no core source mentions an add-on or a domain", () => {
     const dir = join(import.meta.dirname, "../src");

@@ -62,7 +62,7 @@ export const edgeLine = (reg: Registry, e: Edge): string => `${e.from} >${reg.sh
 
 // ---------------------------------------------------------------- outline
 
-const inScope = (reg: Registry, m: Model, scope: string | undefined): ((el: Element) => boolean) => {
+export const inScope = (reg: Registry, m: Model, scope: string | undefined): ((el: Element) => boolean) => {
   if (!scope) return () => true;
   if (m.groups.has(scope)) {
     const ids = groupClosure(m, scope);
@@ -129,7 +129,7 @@ export const getElement = (reg: Registry, m: Model, id: string, depth = 1): stri
       const out = e.from === at;
       const other = m.elements.get(out ? e.to : e.from)!;
       const dir = out ? ">" : "<";
-      const pad = " ".repeat(d);
+      const pad = " ".repeat(d - 1);
       const label = `${pad}${dir} ${reg.shortKind(e.kind)}${edgeProps(reg, e)} `;
       if (seen.has(other.id)) {
         if (other.id !== at && d > 1) continue;

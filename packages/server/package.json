@@ -4,5 +4,13 @@
   "version": "0.1.0",
   "type": "module",
   "main": "src/index.ts",
-  "exports": { ".": "./src/index.ts" }
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@cartograph/core": "*",
+    "@cartograph/mcp": "*",
+    "@cartograph/render-excalidraw": "*",
+    "@cartograph/addon-kafka": "*"
+  }
 }

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { appendFile, mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
+import { z } from "zod";
 import type { AddOn } from "./addon.ts";
 import { ParseError, parseLog, parseModel, serializeEnvelope, serializeModel } from "./jsonl.ts";
 import { type LiveChannel, noopLiveChannel } from "./live.ts";
@@ -23,11 +24,29 @@ export const DEFAULT_CONFIG: WorkspaceConfig = { models: "docs/architecture", op
 export const CONFIG_FILE = "cartograph.json";
 export const SNAPSHOT_EXT = ".cg.jsonl";
 
+const ConfigSchema = z
+  .object({
+    models: z.string().min(1).default(DEFAULT_CONFIG.models),
+    opLog: z.string().min(1).default(DEFAULT_CONFIG.opLog),
+    addons: z.array(z.string()).default([]),
+  })
+  .strict();
+
+/** A config comes from the repo, so its folders must stay inside the workspace root. */
+const insideRoot = (root: string, dir: string, field: string): string => {
+  const rel = relative(root, resolve(root, dir));
+  if (isAbsolute(dir) || rel.startsWith("..") || isAbsolute(rel))
+    throw new Error(`${CONFIG_FILE}: "${field}" must be a folder inside the workspace, got "${dir}"`);
+  return dir;
+};
+
 export const readConfig = async (root: string): Promise<WorkspaceConfig> => {
   const p = join(root, CONFIG_FILE);
   if (!existsSync(p)) return DEFAULT_CONFIG;
-  const raw = JSON.parse(await readFile(p, "utf8")) as Partial<WorkspaceConfig>;
-  return { ...DEFAULT_CONFIG, ...raw };
+  const parsed = ConfigSchema.safeParse(JSON.parse(await readFile(p, "utf8")));
+  if (!parsed.success) throw new Error(`${CONFIG_FILE}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "config"}: ${i.message}`).join("; ")}`);
+  const c = parsed.data;
+  return { models: insideRoot(root, c.models, "models"), opLog: insideRoot(root, c.opLog, "opLog"), addons: c.addons };
 };
 
 export type CommitResult =

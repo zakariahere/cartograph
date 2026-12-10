@@ -78,6 +78,8 @@ export interface ToolSpec {
   readonly name: string;
   readonly description: string;
   readonly input: z.ZodRawShape;
+  /** True for tools that never change the model. */
+  readonly readOnly?: boolean;
   readonly run: (args: Record<string, unknown>, ctx: ToolCtx) => Promise<ToolOutput>;
 }
 
