@@ -1,6 +1,20 @@
 import { z } from "zod";
-import type { AddOn, EdgeStyle, EdgeType, ElementType, Finding, KindStyle, Rule, RuleCtx, ToolSpec } from "./addon.ts";
-import type { Element, Model, Props, Value } from "./model.ts";
+import {
+  type AddOn,
+  type EdgeStyle,
+  type EdgeType,
+  type ElementType,
+  type Facet,
+  type Finding,
+  type KindStyle,
+  type Overlay,
+  type Rule,
+  type RuleCtx,
+  type ToolSpec,
+  FACET_SEP,
+  splitFacetKey,
+} from "./addon.ts";
+import type { Edge, Element, Model, Props, Value } from "./model.ts";
 import type { Op } from "./ops.ts";
 
 const SEVERITY_ORDER = { error: 0, warn: 1, info: 2 } as const;
@@ -21,6 +35,7 @@ export class Registry {
   private readonly elementTypes = new Map<string, ElementType>();
   private readonly edgeTypes = new Map<string, EdgeType>();
   private readonly shortKinds = new Map<string, string>();
+  private readonly facets = new Map<string, Facet>();
 
   constructor(addons: readonly AddOn[]) {
     this.addons = addons;
@@ -36,6 +51,10 @@ export class Registry {
         if (this.edgeTypes.has(t.kind)) throw new Error(`edge kind "${t.kind}" declared twice`);
         this.edgeTypes.set(t.kind, t);
       }
+      for (const t of [...a.elementTypes, ...a.edgeTypes])
+        for (const k of Object.keys(t.props?.shape ?? {}))
+          if (k.includes(FACET_SEP)) throw new Error(`kind "${t.kind}": prop "${k}" must not contain "${FACET_SEP}", which marks facet props`);
+      if (a.facet) this.facets.set(a.id, a.facet);
       for (const t of a.tools ?? [])
         if (!t.name.startsWith(`${a.id}_`)) throw new Error(`add-on "${a.id}": tool "${t.name}" must start with "${a.id}_"`);
     }
@@ -86,12 +105,28 @@ export class Registry {
     return t?.props ? Object.keys(t.props.shape) : [];
   }
 
-  /** Props with schema defaults applied; raw props if they do not validate. */
+  /** Props with schema defaults applied, facet props kept as stored; raw props if they do not validate. */
   resolve(el: Element): Props {
     const t = this.elementTypes.get(el.kind);
     if (!t) return el.props;
-    const r = t.props.safeParse(el.props);
-    return r.success ? (r.data as Props) : el.props;
+    const { own, facets } = splitProps(el.props);
+    const r = t.props.safeParse(own);
+    return r.success ? { ...(r.data as Props), ...facets } : el.props;
+  }
+
+  /** The facet an add-on declares, if it is enabled. */
+  facet(addon: string): Facet | undefined {
+    return this.facets.get(addon);
+  }
+
+  /** One add-on's facet props on an element or edge, keys without the namespace. */
+  facetProps(target: Element | Edge, addon: string): Props {
+    const out: Record<string, Value> = {};
+    for (const [k, v] of Object.entries(target.props)) {
+      const f = splitFacetKey(k);
+      if (f?.addon === addon) out[f.key] = v;
+    }
+    return out;
   }
 
   /** Which props of the element are filled in from defaults. */
@@ -101,7 +136,7 @@ export class Registry {
   }
 
   get ruleCtx(): RuleCtx {
-    return { props: (el) => this.resolve(el) };
+    return { props: (el) => this.resolve(el), facet: (t, addon) => this.facetProps(t, addon) };
   }
 
   get rules(): Rule[] {
@@ -134,19 +169,19 @@ export class Registry {
       case "put": {
         const t = this.elementTypes.get(op.kind);
         if (!t) return [`${op.id}: unknown kind "${op.kind}". Known: ${this.kinds.map((k) => this.shortKind(k)).join(", ")}`];
-        return this.checkProps(op.id, t.props, op.props);
+        return this.checkAll(op.id, op.kind, t.props, op.props);
       }
       case "set": {
         const el = m.elements.get(op.id);
         const ed = m.edges.get(op.id);
-        const schema = el ? this.elementTypes.get(el.kind)?.props : ed ? this.edgeTypes.get(ed.kind)?.props : undefined;
-        const base = el?.props ?? ed?.props;
-        if (!base) return [];
-        if (!schema) return [`${op.id}: kind is not enabled in this workspace`];
-        const next: Record<string, Value> = { ...base };
+        const target = el ?? ed;
+        if (!target) return [];
+        const known = el ? this.elementTypes.get(target.kind) : this.edgeTypes.get(target.kind);
+        if (!known) return [`${op.id}: kind is not enabled in this workspace`];
+        const next: Record<string, Value> = { ...target.props };
         if (op.value === null) delete next[op.key];
         else next[op.key] = op.value;
-        return this.checkProps(op.id, schema, next);
+        return this.checkAll(op.id, target.kind, known.props, next);
       }
       case "link": {
         const t = this.edgeTypes.get(op.kind);
@@ -158,8 +193,7 @@ export class Registry {
           errs.push(`${op.kind} cannot start at ${this.shortKind(from.kind)} "${op.from}"; allowed: ${t.from.map((k) => this.shortKind(k)).join(", ")}`);
         if (to && !t.to.includes(to.kind))
           errs.push(`${op.kind} cannot end at ${this.shortKind(to.kind)} "${op.to}"; allowed: ${t.to.map((k) => this.shortKind(k)).join(", ")}`);
-        if (t.props) errs.push(...this.checkProps(op.id, t.props, op.props ?? {}));
-        else if (op.props && Object.keys(op.props).length > 0) errs.push(`${op.id}: ${op.kind} takes no props`);
+        errs.push(...this.checkAll(op.id, op.kind, t.props, op.props ?? {}));
         return errs;
       }
       default:
@@ -167,9 +201,41 @@ export class Registry {
     }
   }
 
+  /** A kind's own props against its schema, each facet's props against that facet. */
+  private checkAll(id: string, kind: string, schema: z.ZodObject | undefined, props: Props): string[] {
+    const { own, facets } = splitProps(props);
+    const errs: string[] = [];
+    if (schema) errs.push(...this.checkProps(id, schema, own));
+    else if (Object.keys(own).length > 0) errs.push(`${id}: ${kind} takes no props`);
+    const byAddon = new Map<string, Record<string, Value>>();
+    for (const [k, v] of Object.entries(facets)) {
+      const f = splitFacetKey(k)!;
+      byAddon.set(f.addon, { ...(byAddon.get(f.addon) ?? {}), [f.key]: v });
+    }
+    for (const [addon, p] of byAddon) {
+      const facet = this.facets.get(addon);
+      if (!facet) {
+        errs.push(`${id}: no enabled add-on "${addon}" declares "${addon}${FACET_SEP}" props`);
+        continue;
+      }
+      if (!facet.on.includes(kind)) {
+        errs.push(`${id}: ${addon}${FACET_SEP} props do not apply to ${this.shortKind(kind)}`);
+        continue;
+      }
+      errs.push(...this.checkProps(id, facet.props, p).map((e) => e.replace(`${id}.`, `${id}.${addon}${FACET_SEP}`).replace("unknown prop(s) ", `unknown ${addon}${FACET_SEP} prop(s) `)));
+    }
+    return errs;
+  }
+
   private checkProps(id: string, schema: z.ZodObject, props: Props): string[] {
     const r = schema.strict().safeParse(props);
     return r.success ? [] : formatIssues(id, r.error);
+  }
+
+  /** What each enabled add-on draws over the model, given the findings of all of them. */
+  overlays(m: Model, findings: readonly Finding[] = this.validate(m)): (Overlay & { addon: string })[] {
+    const ctx = this.ruleCtx;
+    return this.addons.flatMap((a) => (a.overlay ? [{ addon: a.id, ...a.overlay(m, ctx, findings) }] : []));
   }
 
   /** Runs every enabled rule; findings sorted by severity, rule, subject. */
@@ -184,3 +250,11 @@ export class Registry {
     );
   }
 }
+
+/** Splits stored props into the kind's own and the facet ones ("addon:key"). */
+export const splitProps = (p: Props): { own: Props; facets: Props } => {
+  const own: Record<string, Value> = {};
+  const facets: Record<string, Value> = {};
+  for (const [k, v] of Object.entries(p)) (splitFacetKey(k) ? facets : own)[k] = v;
+  return { own, facets };
+};

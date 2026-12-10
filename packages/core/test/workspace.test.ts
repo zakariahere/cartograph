@@ -1,8 +1,9 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type Op, Registry, Workspace, emptyModel, removeCascade, replay, serializeModel } from "../src/index.ts";
-import { CANONICAL, boxes, tmpRoot } from "./fixtures.ts";
+import { z } from "zod";
+import { type Op, Registry, Workspace, applyOp, emptyModel, removeCascade, replay, serializeModel } from "../src/index.ts";
+import { CANONICAL, boxes, notes, tmpRoot } from "./fixtures.ts";
 
 const open = async (root = tmpRoot()) => {
   writeFileSync(join(root, "cartograph.json"), JSON.stringify({ addons: ["demo"] }));
@@ -39,6 +40,45 @@ describe("registry", () => {
 
   it("applies schema defaults when rules read props", () => {
     expect(reg.resolve({ id: "x", kind: "demo.box", name: "x", props: {} })).toEqual({ colour: "blue" });
+  });
+});
+
+describe("facets", () => {
+  const reg = new Registry([boxes, notes]);
+  const m = replay("m", seed.map((op, i) => ({ seq: i + 1, opId: `o${i}`, txId: "t", baseVersion: 0, author: "t", at: "2026-01-01T00:00:00Z", op })));
+
+  it("lets an add-on put namespaced props on another add-on's elements and edges", () => {
+    expect(reg.validateOp(m, { op: "put", id: "x", kind: "demo.box", name: "x", props: { size: 1, "notes:text": "hi", "notes:priority": 2 } })).toEqual([]);
+    expect(reg.validateOp(m, { op: "set", id: "a>demo.pipe>b", key: "notes:priority", value: 1 })).toEqual([]);
+    expect(reg.validateOp(m, { op: "link", id: "y", kind: "demo.pipe", from: "a", to: "b", props: { width: 2, "notes:text": "t" } })).toEqual([]);
+  });
+
+  it("checks facet props against the facet's schema, its target kinds and its namespace", () => {
+    expect(reg.validateOp(m, { op: "set", id: "a", key: "notes:priority", value: 9 })[0]).toMatch(/a\.notes:priority/);
+    expect(reg.validateOp(m, { op: "set", id: "a", key: "notes:colour", value: "x" })[0]).toMatch(/unknown notes: prop.*colour/);
+    expect(reg.validateOp(m, { op: "set", id: "b", key: "notes:text", value: "x" })[0]).toMatch(/notes: props do not apply to bin/);
+    expect(reg.validateOp(m, { op: "set", id: "a", key: "ghost:text", value: "x" })[0]).toMatch(/no enabled add-on "ghost"/);
+    expect(new Registry([boxes]).validateOp(m, { op: "set", id: "a", key: "notes:text", value: "x" })[0]).toMatch(/no enabled add-on "notes"/);
+  });
+
+  it("keeps facet props next to the defaulted own props, and hands each add-on its own", () => {
+    const el = { id: "x", kind: "demo.box", name: "x", props: { "notes:text": "hi" } };
+    expect(reg.resolve(el)).toEqual({ colour: "blue", "notes:text": "hi" });
+    expect(reg.ruleCtx.facet(el, "notes")).toEqual({ text: "hi" });
+    expect(reg.ruleCtx.facet(el, "other")).toEqual({});
+  });
+
+  it("refuses a kind prop that looks like a facet key", () => {
+    const bad = { ...boxes, elementTypes: [{ ...boxes.elementTypes[0]!, props: z.object({ "a:b": z.string() }) }] };
+    expect(() => new Registry([bad])).toThrow(/must not contain ":"/);
+  });
+
+  it("collects overlays, which see every add-on's findings", () => {
+    const withNote = applyOp(m, { op: "set", id: "a", key: "notes:text", value: "check" });
+    const [o] = reg.overlays(withNote);
+    expect(o!.addon).toBe("notes");
+    expect(o!.badges.a).toEqual([{ text: "check", tone: "info" }]);
+    expect(o!.scorecards[0]!.items.map((i) => i.label)).toEqual(["demo.big-red"]);
   });
 });
 

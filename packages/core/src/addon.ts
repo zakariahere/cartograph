@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { Element, Model, Props } from "./model.ts";
+import type { Edge, Element, Model, Props } from "./model.ts";
 import type { Workspace } from "./workspace.ts";
 
 /**
@@ -16,6 +16,13 @@ export interface AddOn {
   /** Extra MCP tools, only when a generic tool is clearly worse. Names start with "<id>_". */
   readonly tools?: readonly ToolSpec[];
   readonly render?: RenderHints;
+  /**
+   * Props this add-on puts on other add-ons' elements and edges, for a cross-cutting concern.
+   * They are stored with the target's own props under "<id>:<key>" and checked against this schema.
+   */
+  readonly facet?: Facet;
+  /** Badges and scorecards drawn over the model by a view. It sees every enabled add-on's findings. */
+  readonly overlay?: (m: Model, ctx: RuleCtx, findings: readonly Finding[]) => Overlay;
   /** Hook for reading a design from code (phase 1: none). */
   readonly importers?: readonly Importer[];
   /** Hook for writing code or config from a design (phase 1: none). */
@@ -30,6 +37,29 @@ export interface ElementType {
   /** Short keys for the compact line format, e.g. { "replication.factor": "rf" }. */
   readonly short?: Readonly<Record<string, string>>;
 }
+
+/**
+ * A cross-cutting add-on's props on someone else's kinds. The core only checks the namespace,
+ * the target kind and the schema; what the props mean is the owning add-on's business.
+ */
+export interface Facet {
+  readonly doc: string;
+  /** Keys without the namespace. Make them optional: a facet records what someone declared. */
+  readonly props: z.ZodObject;
+  /** Element and edge kinds the facet may be put on. Kinds of add-ons that are not enabled are ignored. */
+  readonly on: readonly string[];
+}
+
+/** Separator between an add-on id and a facet key: "acme:ttl". Kind prop keys never contain it. */
+export const FACET_SEP = ":";
+
+export const facetKey = (addon: string, key: string): string => `${addon}${FACET_SEP}${key}`;
+
+/** "acme:ttl" -> { addon: "acme", key: "ttl" }; undefined for a kind's own prop. */
+export const splitFacetKey = (k: string): { addon: string; key: string } | undefined => {
+  const i = k.indexOf(FACET_SEP);
+  return i > 0 && i < k.length - 1 ? { addon: k.slice(0, i), key: k.slice(i + 1) } : undefined;
+};
 
 export interface EdgeType {
   readonly kind: string;
@@ -53,8 +83,10 @@ export interface Finding {
 }
 
 export interface RuleCtx {
-  /** Props with the schema defaults applied: rules never re-implement defaults. */
+  /** Props with the schema defaults applied: rules never re-implement defaults. Facet props are kept as stored. */
   props(el: Element): Props;
+  /** One add-on's facet props on an element or edge, without the namespace. Empty when none. */
+  facet(target: Element | Edge, addon: string): Props;
 }
 
 export interface Rule {
@@ -112,4 +144,45 @@ export interface Importer {
 export interface Exporter {
   readonly id: string;
   readonly doc: string;
+}
+
+export type Tone = "good" | "warn" | "bad" | "info";
+
+/** A short label a view pins on an element or edge, e.g. "retry 3x exp". */
+export interface Badge {
+  readonly text: string;
+  readonly tone: Tone;
+  /** Longer explanation, shown on hover. */
+  readonly title?: string;
+}
+
+export type ItemStatus = "pass" | "fail" | "n/a";
+
+export interface ScoreItem {
+  readonly label: string;
+  readonly status: ItemStatus;
+  /** Reference to the practice the item checks, e.g. a framework id. */
+  readonly ref?: string;
+  readonly detail?: string;
+  /** Element and edge ids the item is about. */
+  readonly subjects?: readonly string[];
+}
+
+/** A graded checklist over part of the model, e.g. one flow. */
+export interface Scorecard {
+  readonly id: string;
+  readonly title: string;
+  /** 0..1 */
+  readonly score: number;
+  readonly grade: string;
+  /** Element and edge ids the scorecard covers, for highlighting. */
+  readonly subjects: readonly string[];
+  readonly items: readonly ScoreItem[];
+}
+
+export interface Overlay {
+  readonly title: string;
+  /** Badges by element or edge id. */
+  readonly badges: Readonly<Record<string, readonly Badge[]>>;
+  readonly scorecards: readonly Scorecard[];
 }
