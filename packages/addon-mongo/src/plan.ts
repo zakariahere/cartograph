@@ -72,8 +72,16 @@ export const planWith = (shape: Shape, keys: readonly Key[], index: string): Pla
   const problems: string[] = [];
   const pos = (f: string) => keys.findIndex((k) => k.field === f);
   const firstRange = Math.min(...shape.range.map(pos).filter((p) => p >= 0));
-  const lateEq = shape.eq.filter((f) => pos(f) > firstRange);
-  if (lateEq.length) problems.push(`range ${keys[firstRange]!.field} comes before equality ${lateEq.join(",")}: it walks the whole range for every value`);
+  // Equality fields in the index but behind something else: the index reads every value of them.
+  const lateEq = shape.eq.filter((f) => pos(f) > eqUsed);
+  if (lateEq.length) {
+    const blocker = keys[eqUsed]!.field;
+    problems.push(
+      shape.range.includes(blocker)
+        ? `range ${blocker} comes before equality ${lateEq.join(",")}: it walks the whole range for every value`
+        : `${shape.sort.some((k) => k.field === blocker) ? "sort" : "key"} ${blocker} comes before equality ${lateEq.join(",")}: it reads the entries of every ${lateEq.join(",")} and drops most`,
+    );
+  }
   if (!sortInIndex) {
     const s = shape.sort.map((k) => k.field);
     const rangeBeforeSort = s.some((f) => pos(f) > firstRange);

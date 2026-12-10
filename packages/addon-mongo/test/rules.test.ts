@@ -38,6 +38,12 @@ describe("the planner (Equality, Sort, Range)", () => {
     expect(p.problems[0]).toMatch(/range createdAt comes before equality partnerId/);
   });
 
+  it("reads too much when the sort comes before an equality", () => {
+    expect(planWith(shape, parseKeys("partnerId:1, createdAt:-1, status:1"), "ix")!.problems).toEqual([
+      "sort createdAt comes before equality status: it reads the entries of every status and drops most",
+    ]);
+  });
+
   it("does not use an index that starts with a field the query ignores", () => {
     expect(planWith(shape, parseKeys("region:1, partnerId:1"), "ix")).toBeUndefined();
   });

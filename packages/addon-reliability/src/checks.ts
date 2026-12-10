@@ -52,6 +52,16 @@ const edgeCheck = (
   },
 });
 
+/**
+ * Where a receiver really reads from: a message type sent onto a buffer is read from that buffer.
+ * Two message types on the same topic are one input, and share its retention.
+ */
+export const carrier = (g: Graph, id: string): string => {
+  if (g.nodes.get(id)?.role !== "message") return id;
+  const onto = g.edges.find((e) => e.src === id && e.role === "send" && g.nodes.get(e.dst)?.role === "buffer");
+  return onto ? onto.dst : id;
+};
+
 const outbound = (e: REdge) => e.role === "call" || e.role === "send";
 const receiving = (e: REdge) => e.role === "receive";
 
@@ -122,8 +132,9 @@ export const CHECKS: readonly Check[] = [
     "reliability.no-circuit-breaker",
     "REL05-BP01",
     "A synchronous dependency with neither a circuit breaker nor a fallback makes the caller fail whenever it fails. " +
-      "A caller that works off a buffer is exempt: nobody waits on it, so it degrades by falling behind.",
-    (e, g) => e.role === "call" && !g.edges.some((x) => x.role === "receive" && x.dst === e.src),
+      "A caller that works off a buffer is exempt: nobody waits on it, so it degrades by falling behind. So is a write to a store: " +
+      "a service's own data is part of it, and its callers are the ones to degrade.",
+    (e, g) => e.role === "call" && g.nodes.get(e.dst)?.role !== "store" && !g.edges.some((x) => x.role === "receive" && x.dst === e.src),
     (e) =>
       e.facts.circuitBreaker !== true && e.facts.fallback === undefined
         ? {
@@ -165,7 +176,7 @@ export const CHECKS: readonly Check[] = [
     receiving,
     (e, g) => {
       if ((e.facts.maxLag ?? g.nodes.get(e.dst)!.facts.maxLag) !== undefined) return undefined;
-      const retention = g.nodes.get(e.src)!.facts.retention;
+      const retention = g.nodes.get(carrier(g, e.src))!.facts.retention;
       const bounded = retention !== undefined && retention !== "infinite";
       return {
         severity: sev(e.critical),
@@ -181,20 +192,29 @@ export const CHECKS: readonly Check[] = [
     practice: "REL10",
     doc: "A service that takes critical and non-critical work through the same path: a flood or a poison message in the minor input stalls the critical one.",
     run: (g) => {
-      const mixed = [...g.nodes.values()].filter((n) => g.edges.filter((e) => e.role === "receive" && e.dst === n.el.id).length > 1);
+      // Inputs are what a service really reads: message types on one buffer are one input.
+      const inputs = (n: RNode) => {
+        const by = new Map<string, boolean>();
+        for (const e of g.edges.filter((x) => x.role === "receive" && x.dst === n.el.id)) {
+          const c = carrier(g, e.src);
+          by.set(c, (by.get(c) ?? false) || e.critical);
+        }
+        return by;
+      };
+      const mixed = [...g.nodes.values()].filter((n) => inputs(n).size > 1);
       return {
         evaluated: mixed.map((n) => n.el.id),
         findings: mixed.flatMap((n): Finding[] => {
-          const ins = g.edges.filter((e) => e.role === "receive" && e.dst === n.el.id);
-          const crit = ins.filter((e) => e.critical);
+          const ins = [...inputs(n)];
+          const crit = ins.filter(([, c]) => c).map(([id]) => id);
           if (n.facts.bulkhead === true || crit.length === 0 || crit.length === ins.length) return [];
-          const minor = ins.filter((e) => !e.critical);
+          const minor = ins.filter(([, c]) => !c).map(([id]) => id);
           return [
             {
               severity: "warn",
               rule: "reliability.no-bulkhead",
-              subjects: [n.el.id, ...ins.map((e) => e.src)],
-              message: `${n.el.id} handles critical ${crit.map((e) => e.src).join(",")} and minor ${minor.map((e) => e.src).join(",")} in one place: a backlog or poison message in the minor input stalls the critical one`,
+              subjects: [n.el.id, ...ins.map(([id]) => id)],
+              message: `${n.el.id} handles critical ${crit.join(",")} and minor ${minor.join(",")} in one place: a backlog or poison message in the minor input stalls the critical one`,
               fix: `split ${n.el.id} per criticality, or isolate the inputs and set reliability:bulkhead=true`,
             },
           ];

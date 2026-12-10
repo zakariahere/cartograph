@@ -19,6 +19,7 @@ const flux = (stores: readonly string[]): AddOn => ({
     { kind: "flux.sends", doc: "Sends a message.", from: ["flux.svc"], to: ["flux.msg"] },
     { kind: "flux.handles", doc: "Handles a message.", from: ["flux.svc"], to: ["flux.msg"] },
     { kind: "flux.saves", doc: "Saves into a store.", from: ["flux.svc"], to: [...stores] },
+    { kind: "flux.on", doc: "A message travels on a queue.", from: ["flux.msg"], to: ["vault.queue"] },
   ],
   rules: [],
 });
@@ -26,7 +27,10 @@ const flux = (stores: readonly string[]): AddOn => ({
 const vault: AddOn = {
   id: "vault",
   doc: "Tables.",
-  elementTypes: [{ kind: "vault.table", doc: "A table.", props: z.object({ copies: z.int().default(1), critical: z.boolean().default(false), sync: z.boolean().default(true) }) }],
+  elementTypes: [
+    { kind: "vault.table", doc: "A table.", props: z.object({ copies: z.int().default(1), critical: z.boolean().default(false), sync: z.boolean().default(true) }) },
+    { kind: "vault.queue", doc: "A queue.", props: z.object({ keep: z.string().default("2d") }) },
+  ],
   edgeTypes: [],
   rules: [
     {
@@ -49,6 +53,7 @@ const fluxAdapter: Adapter = {
     "flux.sends": (e, m) => ({ role: isAsync(m, e.to) ? "send" : "call" }),
     "flux.handles": (e, m) => ({ role: isAsync(m, e.to) ? "receive" : "handoff", reverse: true }),
     "flux.saves": { role: "call" },
+    "flux.on": { role: "send" },
   },
   facts: (t, _m, ctx) => {
     if ("from" in t) return t.kind === "flux.saves" ? { retries: 3, backoff: "exponential", source: { retries: "flux default" } } : {};
@@ -59,10 +64,11 @@ const fluxAdapter: Adapter = {
 
 const vaultAdapter: Adapter = {
   addon: "vault",
-  nodes: { "vault.table": "store" },
+  nodes: { "vault.table": "store", "vault.queue": "buffer" },
   edges: {},
-  facts: (t, _m, ctx) => ("from" in t ? {} : { critical: ctx.props(t).critical === true, replicas: Number(ctx.props(t).copies) }),
-  inbound: (e, _role, m, ctx) => ({
+  facts: (t, _m, ctx) =>
+    "from" in t ? {} : t.kind === "vault.queue" ? { retention: String(ctx.props(t).keep), replicas: 3 } : { critical: ctx.props(t).critical === true, replicas: Number(ctx.props(t).copies) },
+  inbound: (e, _role, m, ctx) => m.elements.get(e.to)!.kind === "vault.queue" ? {} : ({
     timeout: "none",
     retries: 1,
     idempotent: true,
@@ -165,5 +171,38 @@ describe("a write into another domain's store", () => {
     );
     expect(reg.validate(m).filter((f) => f.rule === "reliability.no-circuit-breaker")).toEqual([]);
     expect(reg.validate(m).filter((f) => f.rule === "reliability.no-timeout").map((f) => f.subjects[0])).toEqual(["projector", "ui"]);
+  });
+});
+
+describe("message types carried on a buffer", () => {
+  const { reg, build } = make([fluxAdapter, vaultAdapter]);
+  const reader = (sameQueue: boolean) =>
+    build(
+      put("ui", "flux.svc"),
+      put("Paid", "flux.msg", { async: true, critical: true }),
+      put("Noted", "flux.msg", { async: true }),
+      put("q1", "vault.queue"),
+      put("q2", "vault.queue"),
+      put("worker", "flux.svc", { n: 2 }),
+      link("ui", "flux.sends", "Paid"),
+      link("ui", "flux.sends", "Noted"),
+      link("Paid", "flux.on", "q1"),
+      link("Noted", "flux.on", sameQueue ? "q1" : "q2"),
+      link("worker", "flux.handles", "Paid"),
+      link("worker", "flux.handles", "Noted"),
+    );
+
+  it("are one input when they share a buffer, two when they do not", () => {
+    expect(reg.validate(reader(true)).filter((f) => f.rule === "reliability.no-bulkhead")).toEqual([]);
+    expect(reg.validate(reader(false)).filter((f) => f.rule === "reliability.no-bulkhead")[0]!.message).toMatch(/critical q1 and minor q2/);
+  });
+
+  it("expire with their buffer's retention", () => {
+    expect(reg.validate(reader(true)).find((f) => f.rule === "reliability.unwatched-backlog")!.message).toMatch(/past 2d of lag/);
+  });
+
+  it("do not ask for a circuit breaker on a service's own store", () => {
+    const m = build(put("api", "flux.svc"), put("t", "vault.table"), link("api", "flux.saves", "t"));
+    expect(reg.validate(m).filter((f) => f.rule === "reliability.no-circuit-breaker")).toEqual([]);
   });
 });
