@@ -169,7 +169,7 @@ export class Registry {
       case "put": {
         const t = this.elementTypes.get(op.kind);
         if (!t) return [`${op.id}: unknown kind "${op.kind}". Known: ${this.kinds.map((k) => this.shortKind(k)).join(", ")}`];
-        return this.checkAll(op.id, op.kind, t.props, op.props);
+        return this.checkAll(op.id, op.kind, t.props, op.props, m.elements.get(op.id)?.props);
       }
       case "set": {
         const el = m.elements.get(op.id);
@@ -181,7 +181,7 @@ export class Registry {
         const next: Record<string, Value> = { ...target.props };
         if (op.value === null) delete next[op.key];
         else next[op.key] = op.value;
-        return this.checkAll(op.id, target.kind, known.props, next);
+        return this.checkAll(op.id, target.kind, known.props, next, target.props);
       }
       case "link": {
         const t = this.edgeTypes.get(op.kind);
@@ -193,7 +193,7 @@ export class Registry {
           errs.push(`${op.kind} cannot start at ${this.shortKind(from.kind)} "${op.from}"; allowed: ${t.from.map((k) => this.shortKind(k)).join(", ")}`);
         if (to && !t.to.includes(to.kind))
           errs.push(`${op.kind} cannot end at ${this.shortKind(to.kind)} "${op.to}"; allowed: ${t.to.map((k) => this.shortKind(k)).join(", ")}`);
-        errs.push(...this.checkAll(op.id, op.kind, t.props, op.props ?? {}));
+        errs.push(...this.checkAll(op.id, op.kind, t.props, op.props ?? {}, m.edges.get(op.id)?.props));
         return errs;
       }
       default:
@@ -201,8 +201,12 @@ export class Registry {
     }
   }
 
-  /** A kind's own props against its schema, each facet's props against that facet. */
-  private checkAll(id: string, kind: string, schema: z.ZodObject | undefined, props: Props): string[] {
+  /**
+   * A kind's own props against its schema, each facet's props against that facet.
+   * Facet props of an add-on that is not enabled ride along untouched, so turning a lens off
+   * never locks the elements it annotated; only changing them is refused.
+   */
+  private checkAll(id: string, kind: string, schema: z.ZodObject | undefined, props: Props, before: Props = {}): string[] {
     const { own, facets } = splitProps(props);
     const errs: string[] = [];
     if (schema) errs.push(...this.checkProps(id, schema, own));
@@ -215,7 +219,8 @@ export class Registry {
     for (const [addon, p] of byAddon) {
       const facet = this.facets.get(addon);
       if (!facet) {
-        errs.push(`${id}: no enabled add-on "${addon}" declares "${addon}${FACET_SEP}" props`);
+        const changed = Object.entries(p).some(([k, v]) => before[`${addon}${FACET_SEP}${k}`] !== v);
+        if (changed) errs.push(`${id}: no enabled add-on "${addon}" declares "${addon}${FACET_SEP}" props`);
         continue;
       }
       if (!facet.on.includes(kind)) {

@@ -61,6 +61,14 @@ describe("facets", () => {
     expect(new Registry([boxes]).validateOp(m, { op: "set", id: "a", key: "notes:text", value: "x" })[0]).toMatch(/no enabled add-on "notes"/);
   });
 
+  it("carries facet props of a disabled add-on untouched, and refuses only changing them", () => {
+    const annotated = applyOp(m, { op: "set", id: "a", key: "notes:text", value: "kept" });
+    const plain = new Registry([boxes]);
+    expect(plain.validateOp(annotated, { op: "set", id: "a", key: "size", value: 2 })).toEqual([]);
+    expect(plain.validateOp(annotated, { op: "put", id: "a", kind: "demo.box", name: "A", props: { size: 2, "notes:text": "kept" } })).toEqual([]);
+    expect(plain.validateOp(annotated, { op: "set", id: "a", key: "notes:text", value: "new" })[0]).toMatch(/no enabled add-on "notes"/);
+  });
+
   it("keeps facet props next to the defaulted own props, and hands each add-on its own", () => {
     const el = { id: "x", kind: "demo.box", name: "x", props: { "notes:text": "hi" } };
     expect(reg.resolve(el)).toEqual({ colour: "blue", "notes:text": "hi" });
