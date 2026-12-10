@@ -25,15 +25,23 @@ findings update, and the Activity tab shows the op lines with who made them. Whe
 - **Browse by group.** Pick a group to see it with its direct neighbours faded in around it.
 - **Inspect.** Click a box for its kind, props (schema defaults marked), connections and findings
   with the fix. Click an arrow for the edge.
-- **Read-only on purpose.** Changes go through Claude or the tools, so every one is schema-checked
-  and lands in the op log. A `git pull` or a hand edit of the `.cg.jsonl` shows up too, as `external`.
+- **Structure through Claude, typos in place.** Rename things and change property values in the
+  inspector: each save is an op under your name, schema-checked like Claude's. New boxes and routes
+  go through Claude or the tools. A `git pull` or a hand edit of the `.cg.jsonl` shows up too, as `external`.
 - **Overlays.** With the reliability lens on, every route carries badges for what protects it
   (timeout, retry and backoff, idempotency, lag alarm) and what is missing. The Reliability tab
   grades each flow, worst first; click one to light it up on the map.
-- **Loopback only.** It listens on 127.0.0.1, answers only to loopback Host headers, and serves GET.
+- **A room, not a page.** Everyone who opens the view sees everyone's cursor and selection, a laser
+  (L), and can follow someone's view by clicking their face. Comments pin to elements and are kept
+  in Git next to the model, never in it. Claude is in the room too: its cursor goes to what its
+  tools touch, and its edits replay under it. See [docs/live-collaboration.md](docs/live-collaboration.md).
+- **Loopback only by default.** It listens on 127.0.0.1 and answers only to loopback Host headers.
+  `--lan` lets people on your network in through a join link.
 
-`npm run view` serves the view without the MCP side and opens it. `npm run demo` plays a short
-Claude session against it (it points at a finding, fixes it, then puts it back).
+`npm run view` serves the view without the MCP side and opens it. When Claude Code then starts its
+own Cartograph on the same folder, that process joins the room instead of opening a second view.
+`npm run demo` plays a short Claude session in the room (it reads, points, comments, fixes a
+finding, answers its thread, then puts everything back).
 
 ## Build
 
@@ -92,6 +100,7 @@ and tools, which keeps Claude's context small.
 | `export_excalidraw(scope?, path?)` | Writes an `.excalidraw` file: boxes, labelled arrows in data-flow order, findings as red and amber notes. |
 | `model_highlight(ids)` | Points at elements in the open live view. Live only, never saved. |
 | `view_url(model?, focus?)` | Link to the live view, optionally zoomed on some ids. |
+| `comment_list(on?, all?)`, `comment_add(text, on? \| replyTo?)`, `comment_resolve(thread)` | The design discussion people pin to elements in the view. Kept in Git beside the model, never inside it. |
 | `kafka_check_ordering(topic)` | Kafka only. A per-key ordering verdict, from producers to consumers, in one call. |
 | `cqrs_trace(command)` | CQRS only. One command end to end: decision, events, read models, sagas, where it turns eventual, problems on the path. |
 | `mongo_plan(collection)` | MongoDB only. The index each access pattern gets (ESR), in-memory sorts, idle indexes, document size. |
@@ -111,7 +120,7 @@ startup time and memory are in [docs/measurements.md](docs/measurements.md).
 | `packages/addon-cqrs` | CQRS kinds in event-storming colours, the `published_on` and `stored_in` bridges, ten rules, `cqrs_trace`, and its lens adapter. |
 | `packages/addon-mongo` | MongoDB kinds, embed vs reference, an ESR planner, eight rules, `mongo_plan`, and its lens adapter. |
 | `packages/addon-reliability` | The reliability lens: its port (roles and facts), ten checks, derived flows, scores, badges and `reliability_score`. Names no domain. |
-| `packages/web` | The live view: read-only HTTP API, server-sent events, file watch, and the React Flow app in `app/`. |
+| `packages/web` | The live view: HTTP API, the room (presence over server-sent events, comments, page ops), file watch, and the React Flow app in `app/`. |
 | `packages/server` | Entry point (MCP over stdio plus the live view) and the composition root: the built-in add-ons, the lens's adapters and CQRS's bridges. |
 | `plugins/cartograph` | Claude Code plugin skeleton: MCP config plus one skill per add-on. |
 
@@ -124,7 +133,7 @@ the core was tempted to learn Kafka, and what it does instead.
 ## Scripts
 
 - `npm run view` serves the live view of this workspace and opens it in your browser.
-- `npm run demo` drives Cartograph over stdio like Claude does, so you can watch the view react.
+- `npm run demo` drives Cartograph over stdio like Claude does: it joins the running view's room, so you can watch it read, point, comment and edit.
 - `npm run dev` rebuilds the server and the app on every save.
 - `node scripts/example.mjs` rebuilds the example model over stdio, through the same tools Claude uses, then validates and draws it.
 - `node scripts/insurance.mjs` rebuilds the embedded-insurance example (CQRS on Kafka and MongoDB) the same way, then validates, traces and scores it.
@@ -132,8 +141,6 @@ the core was tempted to learn Kafka, and what it does instead.
 
 ## Not yet
 
-Still out of scope: editing in the browser, multi-user presence (cursors, follow), the MCP App UI,
-and the importers: reading resilience settings from code (Resilience4j, Play WS), handlers and
-sagas from an application, or collections and indexes from a live database. The hooks are in place: presence events travel the same
-`LiveChannel` as `model_highlight`, and the view already receives them. Ops are element-scoped and
-server-ordered, ready for multi-writer sync.
+Still out of scope: the MCP App UI, rooms across machines without a shared LAN (a relay), and the
+importers: reading resilience settings from code (Resilience4j, Play WS), handlers and sagas from an
+application, or collections and indexes from a live database.
