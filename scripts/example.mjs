@@ -30,7 +30,7 @@ await call("model_upsert", {
     { id: "orders-domain", kind: "group", name: "Orders" },
     { id: "payments-domain", kind: "group", name: "Payments" },
     { id: "iot", kind: "group", name: "IoT" },
-    { id: "main", kind: "cluster", name: "Main cluster", group: "platform", props: { brokers: 3, provider: "self-managed" } },
+    { id: "main", kind: "kafka.cluster", name: "Main cluster", group: "platform", props: { brokers: 3, provider: "self-managed" } },
 
     { id: "orders", kind: "topic", group: "orders-domain", props: { partitions: 3, "replication.factor": 2, key: "orderId", ordering: "per-key", retention: "7d", cluster: "main" } },
     { id: "db.orders", kind: "topic", name: "db.orders (CDC)", group: "orders-domain", props: { partitions: 3, "replication.factor": 3, "min.insync.replicas": 2, "cleanup.policy": "compact", key: "orders.id", cluster: "main" } },

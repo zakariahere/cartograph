@@ -1,0 +1,91 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`embedded-insurance example (docs/architecture/insurance.cg.jsonl) > cqrs_trace, mongo_plan and reliability_score snapshots 1`] = `
+"trace BindPolicy issued by checkout
+  BindPolicy sync, no idempotency key
+    -> policy decides (state, concurrency=none), saved in policies
+       the caller gets the outcome here
+       => PolicyIssued on policy.events via direct
+          ~ eventual from here: what follows happens after the caller has its answer
+          -> policy-summary updates (eventual, idempotent), saved in policy_summaries
+             serves GetPolicyStatus to checkout  !! promises read-your-writes on an eventual read model
+             serves ListPartnerPolicies to portal
+          -> premium-saga reacts (compensates=true, deadline=none)
+             issues CancelPolicy sync, idem=policyId
+               -> policy decides (state, concurrency=none), saved in policies
+                  => PolicyCancelled on policy.events via direct
+                     ~ eventual from here: what follows happens after the caller has its answer
+                     -> policy-summary updates (eventual, idempotent), saved in policy_summaries
+                        serves GetPolicyStatus to checkout  !! promises read-your-writes on an eventual read model
+                        serves ListPartnerPolicies to portal
+             issues CollectPremium async, idem=policyId, on billing.events
+               -> premium decides (event-sourced, concurrency=optimistic), saved in premium_events
+                  => PaymentFailed on billing.events via cdc
+                     ~ eventual from here: what follows happens after the caller has its answer
+                     -> premium-saga reacts (compensates=true, deadline=none)
+                        (already traced above)
+                  => PremiumCollected on billing.events via cdc
+                     ~ eventual from here: what follows happens after the caller has its answer
+                     -> premium-saga reacts (compensates=true, deadline=none)
+                        (already traced above)
+6 problem(s) on this path:
+  E cqrs.aggregate-concurrency policy runs 3 instances with concurrency=none: two commands on the same Policy both load, both save, and the first change is lost
+  E cqrs.command-idempotency checkout sends BindPolicy without an idempotency key: when its call times out it retries, and BindPolicy runs twice
+  E cqrs.dual-write policy saves to policies and publishes as a second write PolicyCancelled to policy.events: a crash in between loses the event, or publishes one that was never saved
+  E cqrs.dual-write policy saves to policies and publishes as a second write PolicyIssued to policy.events: a crash in between loses the event, or publishes one that was never saved
+  E cqrs.read-your-writes GetPolicyStatus promises read-your-writes but policy-summary catches up later from PolicyCancelled, PolicyIssued: checkout writes, reads back at once and does not see its own change
+  W cqrs.saga-deadline premium-saga waits for PaymentFailed, PremiumCollected with no deadline: if it never comes, the process hangs half done"
+`;
+
+exports[`embedded-insurance example (docs/architecture/insurance.cg.jsonl) > cqrs_trace, mongo_plan and reliability_score snapshots 2`] = `
+"policy_summaries: 1 access pattern(s), 1 index(es) + _id, ~1 KB per document
+slow [hot] q-partner-list (eq partnerId,status; sort issuedAt:-1): IXSCAN ix-summary-partner {partnerId:1,issuedAt:-1,status:1}, but sort issuedAt comes before equality status: it reads the entries of every status and drops most"
+`;
+
+exports[`embedded-insurance example (docs/architecture/insurance.cg.jsonl) > cqrs_trace, mongo_plan and reliability_score snapshots 3`] = `
+"2 flow(s), worst first
+E checkout "Ohmstead checkout (critical)" 2/8
+  FAIL REL05-BP05 Client timeouts: policy calls policies with no timeout: when policies is slow, policy waits with it (+1 more)
+  ok   REL05-BP03 Limited retries with backoff: note: premium-saga writes to CollectPremium with no retry policy: a transient error becomes a failed request
+  FAIL REL04-BP04 Idempotent operations: partner-webhooks gets policy.events at least once but its processing is not declared idempotent: a redelivery after a crash or rebalance applies twice (+1 more)
+  FAIL REL05-BP01 Graceful degradation: checkout hard-depends on BindPolicy: no circuit breaker and no fallback, so BindPolicy down means checkout down
+  FAIL REL05 A failure path for bad messages: premium has no failure path: one message that always fails blocks it or is lost (+1 more)
+  FAIL REL05-BP04 Bounded, watched queues: nobody watches partner-webhooks's lag on policy.events: past 7d of lag, messages expire unread
+  FAIL REL10 Fault isolation (bulkheads): premium-saga handles critical policy.events and minor billing.events in one place: a backlog or poison message in the minor input stalls the critical one
+  ok   REL11 Redundancy and durability: note: checkout is critical but its instance count is not declared
+A portal "Ohmstead partner portal" 6/6
+  ok   REL05-BP05 Client timeouts: note: policy-summary calls policy_summaries with no timeout: when policy_summaries is slow, policy-summary waits with it
+  ok   REL05-BP03 Limited retries with backoff
+  ok   REL04-BP04 Idempotent operations
+  ok   REL05-BP01 Graceful degradation
+  ok   REL05 A failure path for bad messages
+  ok   REL11 Redundancy and durability"
+`;
+
+exports[`embedded-insurance example (docs/architecture/insurance.cg.jsonl) > finds the planted problems across CQRS, Kafka and MongoDB 1`] = `
+"6 error · 12 warn · 6 info
+E cqrs.aggregate-concurrency policy: policy runs 3 instances with concurrency=none: two commands on the same Policy both load, both save, and the first change is lost fix: concurrency=optimistic (save only if the version is still the one loaded, retry the command otherwise)
+E cqrs.command-idempotency BindPolicy,checkout: checkout sends BindPolicy without an idempotency key: when its call times out it retries, and BindPolicy runs twice fix: idempotency.key=<the caller's request or business id>, and have the handler return the first outcome for a repeat
+E cqrs.dual-write PolicyCancelled,policy,policies,policy.events: policy saves to policies and publishes as a second write PolicyCancelled to policy.events: a crash in between loses the event, or publishes one that was never saved fix: publication=outbox (written in the state's transaction, relayed after) or publication=cdc (read from the store's change stream)
+E cqrs.dual-write PolicyIssued,policy,policies,policy.events: policy saves to policies and publishes as a second write PolicyIssued to policy.events: a crash in between loses the event, or publishes one that was never saved fix: publication=outbox (written in the state's transaction, relayed after) or publication=cdc (read from the store's change stream)
+E cqrs.read-your-writes GetPolicyStatus,policy-summary,checkout: GetPolicyStatus promises read-your-writes but policy-summary catches up later from PolicyCancelled, PolicyIssued: checkout writes, reads back at once and does not see its own change fix: return the new version from the command and let GetPolicyStatus wait until policy-summary reaches it, or update policy-summary in the command's transaction (consistency=same-transaction)
+E mongo.unbounded-array claims,policies: claims embeds unbounded items in policies with no cap: the document grows with every one fix: reference it instead (its own collection, holding the parent id), or cap it (max.items) and keep the rest elsewhere (subset or bucket pattern)
+W cqrs.saga-deadline premium-saga,PaymentFailed,PremiumCollected: premium-saga waits for PaymentFailed, PremiumCollected with no deadline: if it never comes, the process hangs half done fix: deadline=<how long the business waits>, and say what happens then
+W kafka.no-dlq partner-webhooks: no DLQ and no poison-message strategy: one bad record blocks its partition forever, or is lost fix: add a topic with dlq_for -> partner-webhooks, or set poison.strategy
+W mongo.esr q-partner-list,ix-summary-partner,policy_summaries: q-partner-list uses ix-summary-partner, but sort issuedAt comes before equality status: it reads the entries of every status and drops most fix: keys in Equality, Sort, Range order: {partnerId:1, status:1, issuedAt:-1}
+W mongo.query-no-index q-policy-by-serial,policies: q-policy-by-serial reads policies with no index to use: a collection scan over 6000000 documents fix: an index on policies {device.serial:1} (equality, sort, range)
+W mongo.shared-embed partner-terms,policies: partner-terms is embedded in policies but changes on its own: each change rewrites the parent document, and copies drift fix: reference it, and embed only the fields that never change (extended reference)
+W reliability.no-bulkhead premium-saga,billing.events,policy.events: premium-saga handles critical policy.events and minor billing.events in one place: a backlog or poison message in the minor input stalls the critical one fix: split premium-saga per criticality, or isolate the inputs and set reliability:bulkhead=true
+W reliability.no-circuit-breaker checkout,BindPolicy,checkout>cqrs.issues>BindPolicy: checkout hard-depends on BindPolicy: no circuit breaker and no fallback, so BindPolicy down means checkout down fix: reliability:circuit-breaker=true and a reliability:fallback on checkout>cqrs.issues>BindPolicy
+W reliability.no-failure-path premium: premium has no failure path: one message that always fails blocks it or is lost fix: a dead-letter destination, or reliability:failure-path=skip|stop on premium
+W reliability.no-timeout policy,policies,policy>cqrs.stored_in>policies: policy calls policies with no timeout: when policies is slow, policy waits with it fix: reliability:timeout on policy>cqrs.stored_in>policies, shorter than policy's own callers wait
+W reliability.no-timeout premium,premium_events,premium>cqrs.stored_in>premium_events: premium calls premium_events with no timeout: when premium_events is slow, premium waits with it fix: reliability:timeout on premium>cqrs.stored_in>premium_events, shorter than premium's own callers wait
+W reliability.retry-not-idempotent partner-webhooks,policy.events,partner-webhooks>kafka.consumes>policy.events: partner-webhooks gets policy.events at least once but its processing is not declared idempotent: a redelivery after a crash or rebalance applies twice fix: make the handler idempotent (dedupe on a key) and set reliability:idempotent=true on partner-webhooks>kafka.consumes>policy.events
+W reliability.unwatched-backlog partner-webhooks,policy.events,partner-webhooks>kafka.consumes>policy.events: nobody watches partner-webhooks's lag on policy.events: past 7d of lag, messages expire unread fix: alert on lag and set reliability:max-lag on partner-webhooks>kafka.consumes>policy.events
+I cqrs.unheard-event QuoteIssued: nobody listens to QuoteIssued
+I mongo.shared-embed device,policies,quotes: device is copied into policies, quotes: fine while it never changes fix: reference it, and embed only the fields that never change (extended reference)
+I reliability.no-retry-policy premium-saga,CollectPremium,premium-saga>cqrs.issues>CollectPremium: premium-saga writes to CollectPremium with no retry policy: a transient error becomes a failed request fix: reliability:retries=2 with reliability:backoff=exponential, or reliability:retries=0 to fail fast on purpose
+I reliability.no-timeout policy-summary,policy_summaries,policy-summary>cqrs.stored_in>policy_summaries: policy-summary calls policy_summaries with no timeout: when policy_summaries is slow, policy-summary waits with it fix: reliability:timeout on policy-summary>cqrs.stored_in>policy_summaries, shorter than policy-summary's own callers wait
+I reliability.no-timeout quote,quotes,quote>cqrs.stored_in>quotes: quote calls quotes with no timeout: when quotes is slow, quote waits with it fix: reliability:timeout on quote>cqrs.stored_in>quotes, shorter than quote's own callers wait
+I reliability.single-instance checkout: checkout is critical but its instance count is not declared fix: run at least 2 instances and set reliability:instances on checkout"
+`;

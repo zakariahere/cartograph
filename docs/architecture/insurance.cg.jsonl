@@ -1,0 +1,93 @@
+{"cartograph":1,"model":"insurance"}
+{"t":"group","id":"billing","name":"Billing"}
+{"t":"group","id":"ohmstead","name":"Ohmstead (partner)"}
+{"t":"group","id":"platform","name":"Platform"}
+{"t":"group","id":"policy-ctx","name":"Policy"}
+{"t":"group","id":"quoting","name":"Quoting"}
+{"t":"group","id":"read-side","name":"Partner read side"}
+{"t":"el","id":"BindPolicy","kind":"cqrs.command","name":"BindPolicy","group":"policy-ctx","props":{"critical":true}}
+{"t":"el","id":"CancelPolicy","kind":"cqrs.command","name":"CancelPolicy","group":"policy-ctx","props":{"idempotency.key":"policyId"}}
+{"t":"el","id":"CollectPremium","kind":"cqrs.command","name":"CollectPremium","group":"billing","props":{"idempotency.key":"policyId","transport":"async"}}
+{"t":"el","id":"GetPolicyStatus","kind":"cqrs.query","name":"GetPolicyStatus","group":"read-side","props":{"consistency":"read-your-writes","critical":true}}
+{"t":"el","id":"ListPartnerPolicies","kind":"cqrs.query","name":"ListPartnerPolicies","group":"read-side"}
+{"t":"el","id":"PaymentFailed","kind":"cqrs.event","name":"PaymentFailed","group":"billing","props":{"publication":"cdc"}}
+{"t":"el","id":"PolicyCancelled","kind":"cqrs.event","name":"PolicyCancelled","group":"policy-ctx","props":{"publication":"direct"}}
+{"t":"el","id":"PolicyIssued","kind":"cqrs.event","name":"PolicyIssued","group":"policy-ctx","props":{"critical":true,"publication":"direct","version":2}}
+{"t":"el","id":"PremiumCollected","kind":"cqrs.event","name":"PremiumCollected","group":"billing","props":{"publication":"cdc"}}
+{"t":"el","id":"QuoteDevice","kind":"cqrs.command","name":"QuoteDevice","group":"quoting","props":{"idempotency.key":"cartId"}}
+{"t":"el","id":"QuoteIssued","kind":"cqrs.event","name":"QuoteIssued","group":"quoting","props":{"publication":"in-memory"}}
+{"t":"el","id":"billing.events","kind":"kafka.topic","name":"billing.events","group":"billing","props":{"cluster":"events","key":"policyId","min.insync.replicas":2,"ordering":"per-key","partitions":6,"replication.factor":3}}
+{"t":"el","id":"checkout","kind":"cqrs.actor","name":"Ohmstead checkout","group":"ohmstead","props":{"critical":true,"external":true}}
+{"t":"el","id":"claims","kind":"mongo.embedded","name":"claims history","group":"policy-ctx","props":{"cardinality":"unbounded","item.kb":4}}
+{"t":"el","id":"device","kind":"mongo.embedded","name":"insured device","group":"policy-ctx","props":{"cardinality":"one","item.kb":1}}
+{"t":"el","id":"events","kind":"kafka.cluster","name":"Event backbone","group":"platform","props":{"brokers":3,"provider":"MSK"}}
+{"t":"el","id":"ins-rs","kind":"mongo.cluster","name":"Insurance replica set","group":"platform","props":{"members":3,"provider":"Atlas"}}
+{"t":"el","id":"ix-policy-number","kind":"mongo.index","name":"ix-policy-number","group":"policy-ctx","props":{"keys":"policyNumber:1","unique":true}}
+{"t":"el","id":"ix-quote-cart","kind":"mongo.index","name":"ix-quote-cart","group":"quoting","props":{"keys":"cartId:1","unique":true}}
+{"t":"el","id":"ix-quote-ttl","kind":"mongo.index","name":"ix-quote-ttl","group":"quoting","props":{"keys":"expiresAt:1","ttl":"7d"}}
+{"t":"el","id":"ix-stream","kind":"mongo.index","name":"ix-stream","group":"billing","props":{"keys":"aggregateId:1, version:1","unique":true}}
+{"t":"el","id":"ix-summary-partner","kind":"mongo.index","name":"ix-summary-partner","group":"read-side","props":{"keys":"partnerId:1, issuedAt:-1, status:1"}}
+{"t":"el","id":"partner-terms","kind":"mongo.embedded","name":"partner commission terms","group":"policy-ctx","props":{"cardinality":"one","item.kb":1,"updated.separately":true}}
+{"t":"el","id":"partner-webhooks","kind":"kafka.consumer_group","name":"Partner webhooks","group":"ohmstead","props":{"commit.strategy":"sync","members":2}}
+{"t":"el","id":"policies","kind":"mongo.collection","name":"policies","group":"policy-ctx","props":{"cluster":"ins-rs","critical":true,"doc.kb":3,"docs":6000000}}
+{"t":"el","id":"policy","kind":"cqrs.aggregate","name":"Policy","group":"policy-ctx","props":{"concurrency":"none","critical":true,"instances":3}}
+{"t":"el","id":"policy-summary","kind":"cqrs.projection","name":"Policy summary","group":"read-side","props":{"idempotent":true,"instances":2,"poison":"park"}}
+{"t":"el","id":"policy.events","kind":"kafka.topic","name":"policy.events","group":"policy-ctx","props":{"cluster":"events","critical":true,"key":"policyId","min.insync.replicas":2,"ordering":"per-key","partitions":12,"replication.factor":3}}
+{"t":"el","id":"policy_summaries","kind":"mongo.collection","name":"policy_summaries","group":"read-side","props":{"cluster":"ins-rs","doc.kb":1,"docs":6000000}}
+{"t":"el","id":"portal","kind":"cqrs.actor","name":"Ohmstead partner portal","group":"ohmstead","props":{"external":true}}
+{"t":"el","id":"premium","kind":"cqrs.aggregate","name":"Premium","group":"billing","props":{"concurrency":"optimistic","instances":2,"persistence":"event-sourced"}}
+{"t":"el","id":"premium-saga","kind":"cqrs.process_manager","name":"Premium collection","group":"billing","props":{"compensates":true,"idempotent":true,"instances":2,"poison":"park"}}
+{"t":"el","id":"premium_events","kind":"mongo.collection","name":"premium_events (event store)","group":"billing","props":{"cluster":"ins-rs","critical":true,"doc.kb":1,"docs":50000000}}
+{"t":"el","id":"q-load-stream","kind":"mongo.query","name":"load premium stream","group":"billing","props":{"eq":"aggregateId","rate":"hot","sort":"version:1"}}
+{"t":"el","id":"q-partner-list","kind":"mongo.query","name":"partner's policies by status","group":"read-side","props":{"eq":"partnerId, status","rate":"hot","sort":"issuedAt:-1"}}
+{"t":"el","id":"q-policy-by-number","kind":"mongo.query","name":"policy by number","group":"policy-ctx","props":{"eq":"policyNumber","rate":"hot"}}
+{"t":"el","id":"q-policy-by-serial","kind":"mongo.query","name":"policy by device serial","group":"policy-ctx","props":{"eq":"device.serial","rate":"warm"}}
+{"t":"el","id":"q-quote-by-cart","kind":"mongo.query","name":"quote by cart","group":"quoting","props":{"eq":"cartId","rate":"hot"}}
+{"t":"el","id":"quote","kind":"cqrs.aggregate","name":"Quote","group":"quoting","props":{"concurrency":"optimistic","instances":2}}
+{"t":"el","id":"quotes","kind":"mongo.collection","name":"quotes","group":"quoting","props":{"cluster":"ins-rs","doc.kb":2,"docs":40000000}}
+{"t":"edge","id":"CollectPremium>cqrs.published_on>billing.events","kind":"cqrs.published_on","from":"CollectPremium","to":"billing.events"}
+{"t":"edge","id":"PaymentFailed>cqrs.published_on>billing.events","kind":"cqrs.published_on","from":"PaymentFailed","to":"billing.events"}
+{"t":"edge","id":"PolicyCancelled>cqrs.published_on>policy.events","kind":"cqrs.published_on","from":"PolicyCancelled","to":"policy.events"}
+{"t":"edge","id":"PolicyIssued>cqrs.published_on>policy.events","kind":"cqrs.published_on","from":"PolicyIssued","to":"policy.events"}
+{"t":"edge","id":"PremiumCollected>cqrs.published_on>billing.events","kind":"cqrs.published_on","from":"PremiumCollected","to":"billing.events"}
+{"t":"edge","id":"checkout>cqrs.asks>GetPolicyStatus","kind":"cqrs.asks","from":"checkout","to":"GetPolicyStatus","props":{"reliability:circuit-breaker":true,"reliability:retries":0,"reliability:timeout":"1s"}}
+{"t":"edge","id":"checkout>cqrs.issues>BindPolicy","kind":"cqrs.issues","from":"checkout","to":"BindPolicy","props":{"reliability:backoff":"exponential","reliability:retries":2,"reliability:timeout":"3s"}}
+{"t":"edge","id":"checkout>cqrs.issues>QuoteDevice","kind":"cqrs.issues","from":"checkout","to":"QuoteDevice","props":{"reliability:fallback":"hide the protection offer","reliability:retries":0,"reliability:timeout":"800ms"}}
+{"t":"edge","id":"ix-policy-number>mongo.indexes>policies","kind":"mongo.indexes","from":"ix-policy-number","to":"policies"}
+{"t":"edge","id":"ix-quote-cart>mongo.indexes>quotes","kind":"mongo.indexes","from":"ix-quote-cart","to":"quotes"}
+{"t":"edge","id":"ix-quote-ttl>mongo.indexes>quotes","kind":"mongo.indexes","from":"ix-quote-ttl","to":"quotes"}
+{"t":"edge","id":"ix-stream>mongo.indexes>premium_events","kind":"mongo.indexes","from":"ix-stream","to":"premium_events"}
+{"t":"edge","id":"ix-summary-partner>mongo.indexes>policy_summaries","kind":"mongo.indexes","from":"ix-summary-partner","to":"policy_summaries"}
+{"t":"edge","id":"partner-webhooks>kafka.consumes>policy.events","kind":"kafka.consumes","from":"partner-webhooks","to":"policy.events"}
+{"t":"edge","id":"policies>mongo.embeds>claims","kind":"mongo.embeds","from":"policies","to":"claims"}
+{"t":"edge","id":"policies>mongo.embeds>device","kind":"mongo.embeds","from":"policies","to":"device"}
+{"t":"edge","id":"policies>mongo.embeds>partner-terms","kind":"mongo.embeds","from":"policies","to":"partner-terms"}
+{"t":"edge","id":"policy-summary>cqrs.projects>PolicyCancelled","kind":"cqrs.projects","from":"policy-summary","to":"PolicyCancelled","props":{"reliability:max-lag":"30s"}}
+{"t":"edge","id":"policy-summary>cqrs.projects>PolicyIssued","kind":"cqrs.projects","from":"policy-summary","to":"PolicyIssued","props":{"reliability:max-lag":"30s"}}
+{"t":"edge","id":"policy-summary>cqrs.serves>GetPolicyStatus","kind":"cqrs.serves","from":"policy-summary","to":"GetPolicyStatus"}
+{"t":"edge","id":"policy-summary>cqrs.serves>ListPartnerPolicies","kind":"cqrs.serves","from":"policy-summary","to":"ListPartnerPolicies"}
+{"t":"edge","id":"policy-summary>cqrs.stored_in>policy_summaries","kind":"cqrs.stored_in","from":"policy-summary","to":"policy_summaries"}
+{"t":"edge","id":"policy>cqrs.emits>PolicyCancelled","kind":"cqrs.emits","from":"policy","to":"PolicyCancelled","props":{"on":"CancelPolicy"}}
+{"t":"edge","id":"policy>cqrs.emits>PolicyIssued","kind":"cqrs.emits","from":"policy","to":"PolicyIssued","props":{"on":"BindPolicy"}}
+{"t":"edge","id":"policy>cqrs.handles>BindPolicy","kind":"cqrs.handles","from":"policy","to":"BindPolicy"}
+{"t":"edge","id":"policy>cqrs.handles>CancelPolicy","kind":"cqrs.handles","from":"policy","to":"CancelPolicy"}
+{"t":"edge","id":"policy>cqrs.stored_in>policies","kind":"cqrs.stored_in","from":"policy","to":"policies"}
+{"t":"edge","id":"portal>cqrs.asks>ListPartnerPolicies","kind":"cqrs.asks","from":"portal","to":"ListPartnerPolicies","props":{"reliability:backoff":"fixed","reliability:circuit-breaker":true,"reliability:retries":1,"reliability:timeout":"2s"}}
+{"t":"edge","id":"premium-saga>cqrs.issues>CancelPolicy","kind":"cqrs.issues","from":"premium-saga","to":"CancelPolicy","props":{"reliability:backoff":"exponential","reliability:circuit-breaker":true,"reliability:retries":3,"reliability:timeout":"2s"}}
+{"t":"edge","id":"premium-saga>cqrs.issues>CollectPremium","kind":"cqrs.issues","from":"premium-saga","to":"CollectPremium","props":{"reliability:timeout":"5s"}}
+{"t":"edge","id":"premium-saga>cqrs.reacts_to>PaymentFailed","kind":"cqrs.reacts_to","from":"premium-saga","to":"PaymentFailed","props":{"reliability:max-lag":"1m"}}
+{"t":"edge","id":"premium-saga>cqrs.reacts_to>PolicyIssued","kind":"cqrs.reacts_to","from":"premium-saga","to":"PolicyIssued","props":{"reliability:max-lag":"1m"}}
+{"t":"edge","id":"premium-saga>cqrs.reacts_to>PremiumCollected","kind":"cqrs.reacts_to","from":"premium-saga","to":"PremiumCollected","props":{"reliability:max-lag":"1m"}}
+{"t":"edge","id":"premium>cqrs.emits>PaymentFailed","kind":"cqrs.emits","from":"premium","to":"PaymentFailed","props":{"on":"CollectPremium"}}
+{"t":"edge","id":"premium>cqrs.emits>PremiumCollected","kind":"cqrs.emits","from":"premium","to":"PremiumCollected","props":{"on":"CollectPremium"}}
+{"t":"edge","id":"premium>cqrs.handles>CollectPremium","kind":"cqrs.handles","from":"premium","to":"CollectPremium","props":{"reliability:max-lag":"5m"}}
+{"t":"edge","id":"premium>cqrs.stored_in>premium_events","kind":"cqrs.stored_in","from":"premium","to":"premium_events"}
+{"t":"edge","id":"q-load-stream>mongo.reads>premium_events","kind":"mongo.reads","from":"q-load-stream","to":"premium_events"}
+{"t":"edge","id":"q-partner-list>mongo.reads>policy_summaries","kind":"mongo.reads","from":"q-partner-list","to":"policy_summaries"}
+{"t":"edge","id":"q-policy-by-number>mongo.reads>policies","kind":"mongo.reads","from":"q-policy-by-number","to":"policies"}
+{"t":"edge","id":"q-policy-by-serial>mongo.reads>policies","kind":"mongo.reads","from":"q-policy-by-serial","to":"policies"}
+{"t":"edge","id":"q-quote-by-cart>mongo.reads>quotes","kind":"mongo.reads","from":"q-quote-by-cart","to":"quotes"}
+{"t":"edge","id":"quote>cqrs.emits>QuoteIssued","kind":"cqrs.emits","from":"quote","to":"QuoteIssued","props":{"on":"QuoteDevice"}}
+{"t":"edge","id":"quote>cqrs.handles>QuoteDevice","kind":"cqrs.handles","from":"quote","to":"QuoteDevice"}
+{"t":"edge","id":"quote>cqrs.stored_in>quotes","kind":"cqrs.stored_in","from":"quote","to":"quotes"}
+{"t":"edge","id":"quotes>mongo.embeds>device","kind":"mongo.embeds","from":"quotes","to":"device"}
