@@ -125,7 +125,19 @@ export interface Bridges {
 export const edgeTypes = (b: Bridges): EdgeType[] => [
   { kind: K.issues, doc: "Issues a command.", from: [K.actor, K.process], to: [K.command] },
   { kind: K.handles, doc: "This aggregate handles that command.", from: [K.aggregate], to: [K.command] },
-  { kind: K.emits, doc: "This aggregate emits that event.", from: [K.aggregate], to: [K.event] },
+  {
+    kind: K.emits,
+    doc: "This aggregate emits that event.",
+    from: [K.aggregate],
+    to: [K.event],
+    props: z.object({
+      on: z
+        .string()
+        .regex(/^\s*[\w.-]+(\s*,\s*[\w.-]+)*\s*$/, "command ids, comma-separated")
+        .optional()
+        .describe("The commands that cause it. Absent: any command of the aggregate may."),
+    }),
+  },
   { kind: K.projects, doc: "This projection is built from that event.", from: [K.projection], to: [K.event] },
   { kind: K.reactsTo, doc: "This process manager reacts to that event.", from: [K.process], to: [K.event] },
   { kind: K.asks, doc: "Asks a query.", from: [K.actor, K.process], to: [K.query] },

@@ -13,7 +13,17 @@ const across = (m: Model, kind: string, id: string, side: "from" | "to"): Elemen
 export const handlersOf = (m: Model, command: string) => across(m, K.handles, command, "from");
 export const commandsOf = (m: Model, aggregate: string) => across(m, K.handles, aggregate, "to");
 export const emittersOf = (m: Model, event: string) => across(m, K.emits, event, "from");
-export const eventsOf = (m: Model, aggregate: string) => across(m, K.emits, aggregate, "to");
+
+/** Events a command can cause: those its aggregate emits on it, or on any command when the edge does not say. */
+export const resultsOf = (m: Model, command: string): Element[] => {
+  const out = new Map<string, Element>();
+  for (const a of handlersOf(m, command))
+    for (const e of [...m.edges.values()].filter((x) => x.kind === K.emits && x.from === a.id)) {
+      const on = typeof e.props.on === "string" ? e.props.on.split(",").map((s) => s.trim()) : undefined;
+      if (!on || on.includes(command)) out.set(e.to, m.elements.get(e.to)!);
+    }
+  return [...out.values()].sort((a, b) => byKey(a.id, b.id));
+};
 export const issuersOf = (m: Model, command: string) => across(m, K.issues, command, "from");
 export const issuedBy = (m: Model, id: string) => across(m, K.issues, id, "to");
 export const projectionsOf = (m: Model, event: string) => across(m, K.projects, event, "from");
@@ -104,7 +114,7 @@ export const rules: Rule[] = [
             .filter((p) => ctx.props(p).consistency === "eventual")
             .map((p): Finding => {
               const events = projectedFrom(m, p.id);
-              const writers = askersOf(m, q.id).filter((a) => issuedBy(m, a.id).some((c) => handlersOf(m, c.id).some((h) => eventsOf(m, h.id).some((ev) => events.includes(ev)))));
+              const writers = askersOf(m, q.id).filter((a) => issuedBy(m, a.id).some((c) => resultsOf(m, c.id).some((ev) => events.includes(ev))));
               return {
                 severity: "error",
                 rule: "cqrs.read-your-writes",
@@ -222,7 +232,7 @@ export const rules: Rule[] = [
     check: (m, ctx) =>
       els(m, K.process).flatMap((pm): Finding[] => {
         if (ctx.props(pm).deadline !== undefined) return [];
-        const awaited = reactsTo(m, pm.id).filter((e) => emittersOf(m, e.id).some((a) => issuedBy(m, pm.id).some((c) => handlersOf(m, c.id).includes(a))));
+        const awaited = reactsTo(m, pm.id).filter((e) => issuedBy(m, pm.id).some((c) => resultsOf(m, c.id).includes(e)));
         if (awaited.length === 0) return [];
         return [
           {

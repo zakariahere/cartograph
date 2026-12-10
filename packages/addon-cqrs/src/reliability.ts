@@ -83,6 +83,8 @@ export const cqrsReliability: Adapter = {
         return keyed(ctx, m.elements.get(t.to));
       case K.handles:
         return { delivery: "at-least-once", ...keyed(ctx, m.elements.get(t.to)) };
+      case K.asks:
+        return { idempotent: true, source: { idempotent: "a query changes nothing" } };
       case K.projects:
       case K.reactsTo:
         return handlerIdempotent(ctx, m.elements.get(t.from)!);

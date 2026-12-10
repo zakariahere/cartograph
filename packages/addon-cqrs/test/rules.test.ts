@@ -192,3 +192,28 @@ describe("cqrs.unheard-event", () => {
     expect(fired(build(put("a", "aggregate"), put("E", "event"), link("a", "emits", "E")), "cqrs.unheard-event")).toMatchObject([{ severity: "info" }]);
   });
 });
+
+describe("which command causes which event", () => {
+  const lifecycle = () =>
+    bind(
+      { cmd: { "idempotency.key": "quoteId" } },
+      put("Cancel", "command", { "idempotency.key": "policyId" }),
+      put("Cancelled", "event"),
+      put("ops", "actor"),
+      link("ops", "issues", "Cancel"),
+      link("policy", "handles", "Cancel"),
+      { op: "link", id: "policy>cqrs.emits>Cancelled", kind: "cqrs.emits", from: "policy", to: "Cancelled", props: { on: "Cancel" } },
+      { op: "set", id: "policy>cqrs.emits>PolicyIssued", key: "on", value: "BindPolicy" },
+    );
+
+  it("lets the trace follow only the events a command causes", () => {
+    const m = lifecycle();
+    const out = traceCommand(m, reg.ruleCtx, "Cancel");
+    expect(out).toMatch(/=> Cancelled/);
+    expect(out).not.toMatch(/PolicyIssued/);
+  });
+
+  it("refuses an emits edge that names something other than commands", () => {
+    expect(reg.validateOp(lifecycle(), { op: "set", id: "policy>cqrs.emits>Cancelled", key: "on", value: "not a list!" })[0]).toMatch(/command ids/);
+  });
+});

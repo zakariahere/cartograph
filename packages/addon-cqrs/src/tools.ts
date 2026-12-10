@@ -4,11 +4,13 @@ import { K } from "./kinds.ts";
 import {
   askersOf,
   channelsOf,
+  emittersOf,
   handlersOf,
   issuedBy,
   issuersOf,
   projectionsOf,
   reactorsOf,
+  resultsOf,
   servesOf,
   storesOf,
 } from "./rules.ts";
@@ -27,27 +29,29 @@ export const traceCommand = (m: Model, ctx: RuleCtx, commandId: string, findings
   const touched = new Set<string>();
   const seen = new Set<string>();
 
-  const command = (cmd: Element, pad: string, eventual: boolean) => {
+  const command = (cmd: Element, pad: string, verb = "") => {
     touched.add(cmd.id);
     const p = ctx.props(cmd);
     const idem = p["idempotency.key"] ? `idem=${p["idempotency.key"]}` : "no idempotency key";
     const via = channelsOf(m, cmd.id);
-    lines.push(`${pad}${cmd.id} ${p.transport}, ${idem}${via.length ? `, on ${names(via)}` : ""}`);
+    lines.push(`${pad}${verb}${cmd.id} ${p.transport}, ${idem}${via.length ? `, on ${names(via)}` : ""}`);
     if (seen.has(cmd.id)) return lines.push(`${pad}  (already traced above)`);
     seen.add(cmd.id);
     const handlers = handlersOf(m, cmd.id);
     if (handlers.length === 0) lines.push(`${pad}  nobody handles it`);
-    for (const a of handlers) aggregate(a, cmd, `${pad}  `, eventual || p.transport === "async");
+    for (const a of handlers) aggregate(a, cmd, `${pad}  `, verb === "");
   };
 
-  const aggregate = (a: Element, cmd: Element, pad: string, eventual: boolean) => {
+  const aggregate = (a: Element, cmd: Element, pad: string, first: boolean) => {
     touched.add(a.id);
     const p = ctx.props(a);
     const stores = storesOf(m, a.id);
-    lines.push(`${pad}-> ${a.id} decides (${p.persistence}, concurrency=${p.concurrency})${stores.length ? `, saved in ${names(stores)}` : ""}`);
     for (const s of stores) touched.add(s.id);
-    if (!eventual && ctx.props(cmd).transport === "sync") lines.push(`${pad}   caller gets the outcome here`);
-    for (const e of [...m.edges.values()].filter((x) => x.kind === K.emits && x.from === a.id).map((x) => m.elements.get(x.to)!)) event(e, `${pad}   `);
+    lines.push(`${pad}-> ${a.id} decides (${p.persistence}, concurrency=${p.concurrency})${stores.length ? `, saved in ${names(stores)}` : ""}`);
+    if (first && ctx.props(cmd).transport === "sync") lines.push(`${pad}   the caller gets the outcome here`);
+    const results = resultsOf(m, cmd.id).filter((e) => emittersOf(m, e.id).includes(a));
+    if (results.length === 0) lines.push(`${pad}   emits nothing`);
+    for (const e of results) event(e, `${pad}   `);
   };
 
   const event = (e: Element, pad: string) => {
@@ -87,12 +91,12 @@ export const traceCommand = (m: Model, ctx: RuleCtx, commandId: string, findings
     lines.push(`${pad}-> ${pm.id} reacts (compensates=${pp.compensates}, deadline=${pp.deadline ?? "none"})`);
     if (seen.has(pm.id)) return lines.push(`${pad}   (already traced above)`);
     seen.add(pm.id);
-    for (const next of issuedBy(m, pm.id)) command(next, `${pad}   issues `, true);
+    for (const next of issuedBy(m, pm.id)) command(next, `${pad}   `, "issues ");
   };
 
   const issuers = issuersOf(m, c.id);
   lines.push(`trace ${c.id}${issuers.length ? ` issued by ${names(issuers)}` : ""}`);
-  command(c, "  ", false);
+  command(c, "  ");
 
   const onPath = findings.filter((f) => !f.rule.startsWith("reliability.") && touched.has(f.subjects[0]!) && f.severity !== "info");
   lines.push(onPath.length ? `${onPath.length} problem(s) on this path:` : "no problems on this path");
