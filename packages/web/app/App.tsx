@@ -151,7 +151,7 @@ export const App = () => {
 
   const onPresence = useCallback(
     (p: Presence) => {
-      if (p.model !== name) return;
+      if (p.type !== "highlight" || p.model !== name) return;
       switch (p.type) {
         case "highlight":
           point(p.ids, 9000);

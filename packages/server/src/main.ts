@@ -5,15 +5,18 @@ import { fileURLToPath } from "node:url";
 import { Workspace } from "@cartograph/core";
 import { createServer } from "@cartograph/mcp";
 import { exportTool } from "@cartograph/render-excalidraw";
-import { Hub, type LiveUi, liveTools, startLiveUi } from "@cartograph/web";
+import { Hub, type LiveUi, RelayChannel, type ViewLink, agentPresence, findRoom, liveTools, startLiveUi } from "@cartograph/web";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { AVAILABLE_ADDONS } from "./addons.ts";
 
 /**
  * Cartograph: the MCP server over stdio, and the live web view in the same process.
- *   node dist/cartograph.mjs [--root <workspace>] [--ui-port 7420] [--no-ui] [--ui-only] [--open [model]]
+ *   node dist/cartograph.mjs [--root <workspace>] [--ui-port 7420] [--no-ui] [--ui-only] [--open [model]] [--lan]
  * stdout carries the protocol, so everything else goes to stderr.
  * The workspace defaults to the current directory, which is the project when Claude Code starts it.
+ *
+ * One room per workspace: when another Cartograph process already serves the view of this
+ * workspace, this one joins it (Claude's presence is relayed there) instead of opening a second.
  */
 const argv = process.argv.slice(2);
 const arg = (name: string): string | undefined => {
@@ -42,33 +45,65 @@ const main = async () => {
   const root = arg("--root") ?? process.env.CARTOGRAPH_ROOT ?? process.cwd();
   const uiOff = flag("--no-ui") || process.env.CARTOGRAPH_UI === "off";
   const uiOnly = flag("--ui-only");
+  const author = process.env.CARTOGRAPH_AUTHOR ?? "claude";
+  const room = uiOff ? undefined : await findRoom(root);
+
+  if (room && uiOnly) {
+    process.stderr.write(`[cartograph] this workspace is already served at ${room.url}\n`);
+    if (flag("--open")) openBrowser(withModel(room.url, arg("--open")));
+    return;
+  }
+
   const hub = new Hub();
-  const workspace = await Workspace.open(root, AVAILABLE_ADDONS, hub);
+  const live = room ? new RelayChannel(room) : hub;
+  const workspace = await Workspace.open(root, AVAILABLE_ADDONS, live);
 
   let ui: LiveUi | undefined;
-  if (!uiOff) {
+  let view: ViewLink | undefined;
+  if (room) {
+    view = { link: (model, focus) => linkTo(room.url, model, focus), viewers: () => undefined };
+    process.stderr.write(`[cartograph] joined the live view at ${room.url}\n`);
+  } else if (!uiOff) {
     const port = Number(arg("--ui-port") ?? process.env.CARTOGRAPH_UI_PORT ?? DEFAULT_UI_PORT);
-    ui = await startLiveUi({ workspace, hub, assets: assetsDir(), port });
+    ui = await startLiveUi({ workspace, hub, assets: assetsDir(), port, lan: flag("--lan") });
+    view = ui;
     process.stderr.write(`[cartograph] live view ${ui.url}\n`);
+    if (ui.lanUrl) process.stderr.write(`[cartograph] on your network: ${ui.lanUrl}\n`);
     if (flag("--open")) openBrowser(ui.link(arg("--open")));
   }
   if (uiOnly) {
     if (!ui) throw new Error("--ui-only and --no-ui together leave nothing to run");
     process.stderr.write(`[cartograph] ui only · root ${workspace.root} · Ctrl+C to stop\n`);
+    const stop = () => void ui!.close().finally(() => process.exit(0));
+    process.on("SIGINT", stop);
+    process.on("SIGTERM", stop);
     return;
   }
 
+  const agent = agentPresence(workspace, live, author);
   const server = createServer({
     workspace,
-    author: process.env.CARTOGRAPH_AUTHOR ?? "claude",
-    extraTools: [exportTool, ...liveTools(() => ui, hub)],
-    version: "0.2.0",
+    author,
+    extraTools: [exportTool, ...liveTools(() => view)],
+    version: "0.3.0",
+    onCall: agent.onCall,
   });
   await server.connect(new StdioServerTransport());
-  // the host closing stdin means the session ended: stop the web view with it
-  process.stdin.on("end", () => void ui?.close().finally(() => process.exit(0)));
+  // the host closing stdin means the session ended: leave the room, stop the web view with it
+  process.stdin.on("end", () => {
+    agent.leave();
+    void (ui?.close() ?? new Promise((r) => setTimeout(r, 200))).finally(() => process.exit(0));
+  });
   process.stderr.write(`[cartograph] ready · root ${workspace.root} · add-ons ${workspace.config.addons.join(",") || "none"}\n`);
 };
+
+const linkTo = (base: string, model?: string, focus?: readonly string[]) => {
+  const u = new URL(base);
+  if (model) u.searchParams.set("model", model);
+  if (focus?.length) u.searchParams.set("focus", focus.join(","));
+  return u.toString();
+};
+const withModel = (base: string, model?: string) => linkTo(base, model);
 
 main().catch((e) => {
   process.stderr.write(`[cartograph] failed to start: ${e instanceof Error ? e.message : String(e)}\n`);

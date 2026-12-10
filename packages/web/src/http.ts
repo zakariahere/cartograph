@@ -1,10 +1,13 @@
+import { timingSafeEqual } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { networkInterfaces } from "node:os";
 import { extname, join, relative, resolve, isAbsolute } from "node:path";
-import { OpError, ParseError, type Workspace } from "@cartograph/core";
-import type { Hub } from "./hub.ts";
+import { MAX_COMMENT, type Op, OpError, ParseError, type Workspace } from "@cartograph/core";
+import { z } from "zod";
+import { type Hub, LaserBatch, PeerPatch } from "./hub.ts";
 import type { WorkspaceInfo } from "./protocol.ts";
 import { activity, toModelView } from "./viewmodel.ts";
 
@@ -32,11 +35,20 @@ export interface WebOptions {
   readonly host?: string;
   /** When the port is taken, listen on a free one instead of failing. */
   readonly fallback?: boolean;
+  /** Secret other Cartograph processes on this workspace present to relay their agent's presence. */
+  readonly roomToken?: string;
+  /**
+   * Open to the local network: listen on every interface, and let in a machine that is not this
+   * one only after it opened the join link carrying this token.
+   */
+  readonly lan?: { readonly token: string };
 }
 
 export interface WebServer {
   readonly url: string;
   readonly port: number;
+  /** The link to give people on the network, when opened with `lan`. */
+  readonly lanUrl?: string;
   close(): Promise<void>;
 }
 
@@ -46,14 +58,110 @@ const json = (res: ServerResponse, status: number, body: unknown) => {
 };
 
 /**
- * Loopback only, and only for Host headers that name the loopback: a web page on another
- * origin cannot read the model through DNS rebinding. The API is read-only: the browser
- * renders the model, Claude and the tools change it.
+ * Loopback only by default, and only for Host headers that name this machine: a web page on
+ * another origin cannot read the model through DNS rebinding. With `lan`, the machine's own
+ * network addresses are accepted too.
  */
-const hostAllowed = (req: IncomingMessage, port: number): boolean => {
+const hostAllowed = (req: IncomingMessage, port: number, names: ReadonlySet<string>): boolean => {
   const host = (req.headers.host ?? "").toLowerCase();
-  return [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`].includes(host);
+  return [...names].some((n) => host === `${n}:${port}`);
 };
+
+const originAllowed = (origin: string, port: number, names: ReadonlySet<string>): boolean => {
+  try {
+    const u = new URL(origin);
+    return names.has(u.hostname) && u.port === String(port);
+  } catch {
+    return false;
+  }
+};
+
+const LOOPBACK_NAMES = ["127.0.0.1", "localhost", "[::1]"];
+const lanAddresses = (): string[] =>
+  Object.values(networkInterfaces())
+    .flat()
+    .filter((a) => a && !a.internal && a.family === "IPv4")
+    .map((a) => a!.address);
+
+const isLoopback = (req: IncomingMessage): boolean => {
+  const a = req.socket.remoteAddress ?? "";
+  return a === "127.0.0.1" || a === "::1" || a === "::ffff:127.0.0.1";
+};
+
+const sameSecret = (a: string | undefined, b: string): boolean => {
+  if (!a) return false;
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+};
+
+const cookie = (req: IncomingMessage, name: string): string | undefined =>
+  (req.headers.cookie ?? "")
+    .split(";")
+    .map((c) => c.trim().split("="))
+    .find(([k]) => k === name)?.[1];
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const MAX_BODY = 64 * 1024;
+
+const readJson = (req: IncomingMessage): Promise<unknown> =>
+  new Promise((ok, fail) => {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size > MAX_BODY) {
+        fail(new HttpError(413, "body too large"));
+        req.destroy();
+      } else chunks.push(c);
+    });
+    req.on("end", () => {
+      try {
+        ok(JSON.parse(Buffer.concat(chunks).toString("utf8") || "null"));
+      } catch {
+        fail(new HttpError(400, "body is not JSON"));
+      }
+    });
+    req.on("error", fail);
+  });
+
+const parse = <T>(schema: z.ZodType<T>, body: unknown): T => {
+  const r = schema.safeParse(body);
+  if (!r.success) throw new HttpError(400, r.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`).join("; "));
+  return r.data;
+};
+
+const Scalar = z.union([z.string().max(2000), z.number().finite(), z.boolean()]);
+const PageOps = z
+  .object({
+    baseVersion: z.number().int().min(0),
+    ops: z
+      .array(
+        z.discriminatedUnion("op", [
+          z.object({ op: z.literal("set"), id: z.string().min(1).max(200), key: z.string().min(1).max(120), value: Scalar.nullable() }).strict(),
+          z.object({ op: z.literal("rename"), id: z.string().min(1).max(200), name: z.string().trim().min(1).max(120) }).strict(),
+        ]),
+      )
+      .min(1)
+      .max(20),
+  })
+  .strict();
+const NewComment = z.object({ text: z.string().min(1).max(MAX_COMMENT), on: z.string().min(1).max(200).optional() }).strict();
+const ReplyBody = z.object({ text: z.string().min(1).max(MAX_COMMENT) }).strict();
+const ResolveBody = z.object({ resolved: z.boolean() }).strict();
+const Relay = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("state"), peer: z.string().regex(/^agent:[\w.-]{1,60}$/), state: z.object({ name: z.string().min(1).max(40), color: z.string() }).passthrough() }),
+  z.object({ type: z.literal("leave"), peer: z.string().regex(/^agent:[\w.-]{1,60}$/) }),
+  z.object({ type: z.literal("highlight"), by: z.string().min(1).max(60), model: z.string().min(1).max(200), ids: z.array(z.string().max(200)).max(50) }),
+]);
 
 const listen = (server: Server, port: number, host: string): Promise<number> =>
   new Promise((ok, fail) => {
@@ -96,37 +204,131 @@ export const startWebServer = async (opts: WebOptions): Promise<WebServer> => {
     res.end(await readFile(file));
   };
 
-  const api = async (req: IncomingMessage, res: ServerResponse, url: URL) => {
-    const parts = url.pathname.split("/").filter(Boolean).slice(1); // drop "api"
-    if (parts[0] === "events" && parts.length === 1) return hub.attach(res);
+  const modelOf = async (name: string) => {
+    if (!(await ws.modelNames()).includes(name)) throw new HttpError(404, `no model "${name}"`);
+    return ws.load(name);
+  };
+
+  /** The participant a post comes from: its stream must be open. */
+  const who = (req: IncomingMessage) => {
+    const peer = hub.peerOf(req.headers["x-cartograph-peer"] as string | undefined);
+    if (!peer) throw new HttpError(401, "join the room first: open /api/events?join=1");
+    return { peer, name: hub.stateOf(peer)!.name };
+  };
+
+  const get = async (res: ServerResponse, url: URL, parts: string[]) => {
+    if (parts[0] === "events" && parts.length === 1) {
+      const join = url.searchParams.has("join")
+        ? { ...(url.searchParams.get("name") ? { name: url.searchParams.get("name")! } : {}), ...(url.searchParams.get("color") ? { color: url.searchParams.get("color")! } : {}) }
+        : undefined;
+      hub.attach(res, join);
+      return;
+    }
     if (parts[0] === "workspace" && parts.length === 1) {
       const info: WorkspaceInfo = { root: ws.root, models: await ws.modelNames(), addons: ws.registry.addons.map((a) => a.id) };
       return json(res, 200, info);
     }
     if (parts[0] === "models" && parts.length >= 2) {
       const name = parts[1]!;
-      if (!(await ws.modelNames()).includes(name)) return json(res, 404, { error: `no model "${name}"` });
-      const { model, log } = await ws.load(name);
+      const { model, log } = await modelOf(name);
       if (parts.length === 2) return json(res, 200, toModelView(ws.registry, model));
       if (parts[2] === "activity" && parts.length === 3) {
         const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") ?? 30) || 30));
         return json(res, 200, activity(ws.registry, name, log, limit));
       }
+      if (parts[2] === "comments" && parts.length === 3) return json(res, 200, await ws.comments.threads(name));
     }
     return json(res, 404, { error: "not found" });
   };
 
+  const post = async (req: IncomingMessage, res: ServerResponse, parts: string[]) => {
+    if (parts[0] === "relay" && parts.length === 1) {
+      // another Cartograph process on this workspace: a program, not a page
+      if (!opts.roomToken || req.headers.origin !== undefined || !sameSecret((req.headers.authorization ?? "").replace(/^Bearer /, ""), opts.roomToken))
+        throw new HttpError(403, "not a member of this room");
+      hub.publish(parse(Relay, await readJson(req)) as never);
+      return json(res, 200, { ok: true });
+    }
+    if (parts[0] === "presence" && parts.length === 1) {
+      const { peer } = who(req);
+      hub.patch(peer, parse(PeerPatch, await readJson(req)));
+      res.writeHead(204).end();
+      return;
+    }
+    if (parts[0] === "laser" && parts.length === 1) {
+      const { peer } = who(req);
+      const b = parse(LaserBatch, await readJson(req));
+      hub.laser(peer, b.model, b.points);
+      res.writeHead(204).end();
+      return;
+    }
+    if (parts[0] === "models" && parts.length >= 3) {
+      const name = parts[1]!;
+      const { name: author } = who(req);
+      const { model } = await modelOf(name);
+      if (parts[2] === "ops" && parts.length === 3) {
+        const b = parse(PageOps, await readJson(req));
+        const r = await ws.commit(name, b.ops as Op[], author, b.baseVersion);
+        if (r.ok) return json(res, 200, { ok: true, version: r.model.version });
+        return json(res, r.version !== b.baseVersion ? 409 : 422, { ok: false, version: r.version, errors: r.errors });
+      }
+      if (parts[2] === "comments") {
+        if (parts.length === 3) {
+          const b = parse(NewComment, await readJson(req));
+          let pin: { on: string; name?: string } | undefined;
+          if (b.on) {
+            const target = model.elements.get(b.on) ?? model.groups.get(b.on);
+            const edge = model.edges.get(b.on);
+            if (!target && !edge) throw new HttpError(422, `nothing to pin to at "${b.on}"`);
+            const label = target ? target.name : `${model.elements.get(edge!.from)?.name ?? edge!.from} → ${model.elements.get(edge!.to)?.name ?? edge!.to}`;
+            pin = { on: b.on, name: label };
+          }
+          return json(res, 201, await ws.comments.add(name, author, b.text, pin));
+        }
+        const thread = parts[3]!;
+        if (parts.length === 4) return json(res, 201, await ws.comments.reply(name, author, thread, parse(ReplyBody, await readJson(req)).text));
+        if (parts.length === 5 && parts[4] === "resolve")
+          return json(res, 200, await ws.comments.resolve(name, author, thread, parse(ResolveBody, await readJson(req)).resolved));
+      }
+    }
+    return json(res, 404, { error: "not found" });
+  };
+
+  const names = new Set(LOOPBACK_NAMES);
+  if (opts.lan) for (const a of lanAddresses()) names.add(a);
+  const JOIN_COOKIE = "cg_room";
+
   const server = createServer(async (req, res) => {
     try {
-      if (!hostAllowed(req, port)) return json(res, 403, { error: "host not allowed" });
-      if (req.method !== "GET" && req.method !== "HEAD") return json(res, 405, { error: "read-only" });
+      if (!hostAllowed(req, port, names)) return json(res, 403, { error: "host not allowed" });
       const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
-      if (url.pathname === "/api" || url.pathname.startsWith("/api/")) return await api(req, res, url);
-      return await staticFile(res, url.pathname);
+      // another machine: only with the join link, which leaves a cookie behind
+      if (opts.lan && !isLoopback(req)) {
+        const offered = url.searchParams.get("join");
+        if (offered !== null && sameSecret(offered, opts.lan.token)) {
+          url.searchParams.delete("join");
+          res.writeHead(302, {
+            "set-cookie": `${JOIN_COOKIE}=${opts.lan.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400`,
+            location: url.pathname + url.search,
+          });
+          return res.end();
+        }
+        if (!sameSecret(cookie(req, JOIN_COOKIE), opts.lan.token)) return json(res, 403, { error: "ask the host for the join link" });
+      }
+      const isApi = url.pathname === "/api" || url.pathname.startsWith("/api/");
+      const parts = url.pathname.split("/").filter(Boolean).slice(1); // drop "api"
+      if (req.method === "GET" || req.method === "HEAD") return isApi ? await get(res, url, parts) : await staticFile(res, url.pathname);
+      if (req.method !== "POST" || !isApi) return json(res, 405, { error: "method not allowed" });
+      // A page on another site may post to 127.0.0.1 with a form or a "simple" fetch. Asking for JSON
+      // forces a CORS preflight, which this server never answers; the origin check covers the rest.
+      if (!(req.headers["content-type"] ?? "").startsWith("application/json")) return json(res, 415, { error: "send application/json" });
+      if (req.headers.origin !== undefined && !originAllowed(req.headers.origin, port, names)) return json(res, 403, { error: "origin not allowed" });
+      return await post(req, res, parts);
     } catch (e) {
-      const expected = e instanceof OpError || e instanceof ParseError;
+      const expected = e instanceof OpError || e instanceof ParseError || e instanceof HttpError;
       if (!expected) process.stderr.write(`[cartograph] web: ${e instanceof Error ? e.stack : String(e)}\n`);
-      if (!res.headersSent) json(res, expected ? 422 : 500, { error: e instanceof Error ? e.message : String(e) });
+      const status = e instanceof HttpError ? e.status : expected ? 422 : 500;
+      if (!res.headersSent) json(res, status, { error: e instanceof Error ? e.message : String(e) });
       else res.end();
     }
   });
@@ -137,10 +339,12 @@ export const startWebServer = async (opts: WebOptions): Promise<WebServer> => {
     if (!opts.fallback || (e as NodeJS.ErrnoException).code !== "EADDRINUSE") throw e;
     port = await listen(server, 0, host);
   }
-  const url = `http://${host === "::1" ? "[::1]" : host}:${port}/`;
+  const url = `http://${host === "::1" ? "[::1]" : host === "0.0.0.0" ? "127.0.0.1" : host}:${port}/`;
+  const lanIp = opts.lan ? lanAddresses()[0] : undefined;
   return {
     url,
     port,
+    ...(opts.lan && lanIp ? { lanUrl: `http://${lanIp}:${port}/?join=${opts.lan.token}` } : {}),
     close: () =>
       new Promise<void>((ok) => {
         hub.close();

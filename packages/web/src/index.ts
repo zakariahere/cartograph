@@ -1,11 +1,14 @@
+import { randomBytes } from "node:crypto";
 import { type FSWatcher, watch } from "node:fs";
-import { ParseError, SNAPSHOT_EXT, type ToolSpec, type Workspace, OpError } from "@cartograph/core";
+import { COMMENTS_EXT, ParseError, SNAPSHOT_EXT, type ToolSpec, type Workspace, OpError } from "@cartograph/core";
 import { z } from "zod";
 import { Hub } from "./hub.ts";
 import { type WebServer, startWebServer } from "./http.ts";
+import { closeRoom, openRoom } from "./room.ts";
 import { activity } from "./viewmodel.ts";
 
 export { Hub } from "./hub.ts";
+export { RelayChannel, agentPresence, findRoom, type RoomInfo } from "./room.ts";
 export { startWebServer, type WebServer } from "./http.ts";
 export { activity, toModelView } from "./viewmodel.ts";
 export type * from "./protocol.ts";
@@ -18,11 +21,16 @@ export interface LiveUiOptions {
   readonly host?: string;
   /** Watch the snapshot folder, so git pulls and hand edits reach the browser. Default true. */
   readonly watchFiles?: boolean;
+  /** Let people on the local network in, through a join link. Default false: loopback only. */
+  readonly lan?: boolean;
+  /** Advertise this view in the workspace, so a second Cartograph process joins it. Default true. */
+  readonly advertise?: boolean;
 }
 
 export interface LiveUi extends WebServer {
   /** Link to the app, opened on a model and optionally on some ids. */
   link(model?: string, focus?: readonly string[]): string;
+  viewers(): number;
 }
 
 /**
@@ -31,7 +39,16 @@ export interface LiveUi extends WebServer {
  */
 export const startLiveUi = async (opts: LiveUiOptions): Promise<LiveUi> => {
   const { workspace: ws, hub } = opts;
-  const web = await startWebServer({ ...opts, fallback: true });
+  const roomToken = randomBytes(24).toString("base64url");
+  const { lan, ...rest } = opts;
+  const web = await startWebServer({
+    ...rest,
+    fallback: true,
+    roomToken,
+    ...(lan ? { host: opts.host ?? "0.0.0.0", lan: { token: randomBytes(12).toString("base64url") } } : {}),
+  });
+  const advertised = opts.advertise !== false ? await openRoom(ws, { url: web.url, token: roomToken }).catch(() => false) : false;
+  const stopComments = ws.comments.onChange((c) => hub.send({ type: "comments", model: c.model }));
 
   const unsubscribe = ws.onChange((change) => {
     void ws
@@ -48,6 +65,18 @@ export const startLiveUi = async (opts: LiveUiOptions): Promise<LiveUi> => {
   if (opts.watchFiles !== false) {
     try {
       watcher = watch(ws.modelsDir, (_event, file) => {
+        if (file?.endsWith(COMMENTS_EXT)) {
+          const name = file.slice(0, -COMMENTS_EXT.length);
+          clearTimeout(timers.get(file));
+          timers.set(
+            file,
+            setTimeout(() => {
+              timers.delete(file);
+              ws.comments.touched(name);
+            }, 120),
+          );
+          return;
+        }
         if (!file || !file.endsWith(SNAPSHOT_EXT)) return;
         const name = file.slice(0, -SNAPSHOT_EXT.length);
         clearTimeout(timers.get(name));
@@ -72,6 +101,7 @@ export const startLiveUi = async (opts: LiveUiOptions): Promise<LiveUi> => {
 
   return {
     ...web,
+    viewers: () => hub.size,
     link: (model, focus) => {
       const u = new URL(web.url);
       if (model) u.searchParams.set("model", model);
@@ -80,6 +110,8 @@ export const startLiveUi = async (opts: LiveUiOptions): Promise<LiveUi> => {
     },
     close: async () => {
       unsubscribe();
+      stopComments();
+      if (advertised) await closeRoom(ws, roomToken).catch(() => undefined);
       watcher?.close();
       for (const t of timers.values()) clearTimeout(t);
       await web.close();
@@ -91,7 +123,13 @@ export const startLiveUi = async (opts: LiveUiOptions): Promise<LiveUi> => {
  * Two generic tools for the live view. They change nothing in the model.
  * `ui` is read lazily: the server registers tools before the web server is listening.
  */
-export const liveTools = (ui: () => LiveUi | undefined, hub: Hub): ToolSpec[] => [
+export interface ViewLink {
+  link(model?: string, focus?: readonly string[]): string;
+  /** Open views, when this process can count them. */
+  viewers(): number | undefined;
+}
+
+export const liveTools = (ui: () => ViewLink | undefined): ToolSpec[] => [
   {
     name: "model_highlight",
     description:
@@ -110,9 +148,11 @@ export const liveTools = (ui: () => LiveUi | undefined, hub: Hub): ToolSpec[] =>
       const unknown = ids.filter((id) => !m.elements.has(id) && !m.edges.has(id) && !m.groups.has(id));
       if (unknown.length) return { text: `unknown ids: ${unknown.join(", ")}`, isError: true };
       ws.highlight(model, ids, ctx.author);
-      const viewers = hub.size;
+      const viewers = ui()?.viewers();
       const where = ui() ? ` ${ui()!.link(model)}` : "";
-      return { text: ids.length === 0 ? "cleared" : `highlighted ${ids.length} in ${viewers} open view${viewers === 1 ? "" : "s"}${viewers ? "" : `; none open, the user can open${where || " the view"}`}` };
+      if (ids.length === 0) return { text: "cleared" };
+      if (viewers === undefined) return { text: `highlighted ${ids.length} in the shared view${where}` };
+      return { text: `highlighted ${ids.length} in ${viewers} open view${viewers === 1 ? "" : "s"}${viewers ? "" : `; none open, the user can open${where || " the view"}`}` };
     },
   },
   {

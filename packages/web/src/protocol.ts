@@ -135,12 +135,54 @@ export interface WorkspaceInfo {
 export type ServerEvent =
   | { type: "change"; model: string; version: number; entries: readonly ActivityEntry[] }
   | { type: "problem"; model: string; message: string }
-  | { type: "presence"; event: Presence };
+  | { type: "presence"; event: Presence }
+  /** First event of a stream that joined: who this tab is, and the token to post presence with. */
+  | { type: "hello"; peer: string; token: string }
+  /** Second event of a joined stream: everyone already here. */
+  | { type: "peers"; peers: Readonly<Record<string, PeerState>> }
+  /** The comments of a model changed: fetch them again. */
+  | { type: "comments"; model: string };
 
-/** Mirrors core's PresenceEvent; live-only, never saved. */
+// Mirrors core's live.ts: live-only, never saved. Mirrored rather than imported, like the rest of this file.
+
+export type CursorAt = { readonly x: number; readonly y: number } | { readonly at: string };
+
+export interface PeerState {
+  readonly name: string;
+  readonly color: string;
+  readonly agent?: boolean;
+  readonly model?: string;
+  readonly cursor?: CursorAt | null;
+  readonly view?: { readonly x: number; readonly y: number; readonly zoom: number } | null;
+  readonly selection?: readonly string[];
+  readonly editing?: { readonly id: string; readonly key: string } | null;
+  readonly following?: string | null;
+  readonly doing?: string | null;
+}
+
 export type Presence =
-  | { type: "highlight"; by: string; model: string; ids: readonly string[] }
-  | { type: "cursor"; by: string; model: string; x: number; y: number }
-  | { type: "laser"; by: string; model: string; points: readonly [number, number][] }
-  | { type: "selection"; by: string; model: string; ids: readonly string[] }
-  | { type: "follow"; by: string; model: string; target: string | null };
+  | { type: "state"; peer: string; state: PeerState }
+  | { type: "leave"; peer: string }
+  | { type: "laser"; peer: string; model: string; points: readonly (readonly [number, number])[] }
+  | { type: "highlight"; by: string; model: string; ids: readonly string[] };
+
+// Mirrors core's comments.ts.
+
+export interface ReplyView {
+  readonly id: string;
+  readonly by: string;
+  readonly at: string;
+  readonly text: string;
+}
+
+export interface ThreadView extends ReplyView {
+  readonly on?: string;
+  readonly name?: string;
+  readonly replies: readonly ReplyView[];
+  readonly resolved: boolean;
+  readonly resolvedBy?: string;
+  readonly updated: string;
+}
+
+/** Body of POST /api/models/:name/ops: what the page may change. Structure stays with the tools. */
+export type PageOp = { op: "set"; id: string; key: string; value: Scalar | null } | { op: "rename"; id: string; name: string };

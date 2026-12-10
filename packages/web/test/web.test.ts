@@ -98,7 +98,10 @@ describe("live web view", () => {
       req.end();
     });
     expect(res).toBe(403);
-    expect((await fetch(new URL("/api/models/shop", ui.url), { method: "POST" })).status).toBe(405);
+    // the model itself is never written over HTTP: only the narrow page ops are
+    expect((await fetch(new URL("/api/models/shop", ui.url), { method: "POST" })).status).toBe(415);
+    expect((await fetch(new URL("/api/models/shop", ui.url), { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(404);
+    expect((await fetch(new URL("/", ui.url), { method: "DELETE" })).status).toBe(405);
   });
 
   it("pushes a change with its op lines when a commit lands", async () => {
@@ -140,7 +143,7 @@ describe("live web view", () => {
   it("model_highlight reaches the browser as presence; unknown ids are refused", async () => {
     const { ws, hub, ui } = await setup();
     await ws.load("shop");
-    const [highlight, url] = liveTools(() => ui, hub);
+    const [highlight, url] = liveTools(() => ui);
     const ctx = { workspace: ws, author: "claude" };
     expect((await highlight!.run({ ids: ["nope"] }, ctx)).isError).toBe(true);
     const got = events(ui, 1);
