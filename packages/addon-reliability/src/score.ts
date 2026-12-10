@@ -8,7 +8,7 @@ export const grade = (score: number): string => (score >= 1 ? "A" : score >= 0.8
 /** Rule ids whose findings count for a lens check: the check itself, plus the domain rules refining it. */
 const rulesFor = (g: Graph, check: CheckId): Set<string> => {
   const out = new Set<string>([check]);
-  for (const n of g.nodes.values()) for (const r of n.adapter.refines?.[check] ?? []) out.add(r);
+  for (const n of g.nodes.values()) for (const r of n.adapter.refines?.[check]?.rules ?? []) out.add(r);
   return out;
 };
 
@@ -22,6 +22,13 @@ export const scorecards = (g: Graph, lens: LensResult, all: readonly Finding[]):
   return flows(g).map((flow) => scoreFlow(g, flow, lens, relevant));
 };
 
+/**
+ * A finding counts for a flow when it is shown on something in the flow and, if it is about
+ * an edge, that edge is in the flow: analytics reading payments is not the orders flow's problem.
+ */
+const belongs = (g: Graph, f: Finding, inFlow: ReadonlySet<string>): boolean =>
+  inFlow.has(f.subjects[0]!) && f.subjects.filter((s) => g.model.edges.has(s)).every((s) => inFlow.has(s));
+
 const scoreFlow = (g: Graph, flow: Flow, lens: LensResult, findings: readonly Finding[]): Scorecard => {
   const inFlow = new Set([...flow.elements, ...flow.edges]);
   const items: ScoreItem[] = [];
@@ -34,14 +41,16 @@ const scoreFlow = (g: Graph, flow: Flow, lens: LensResult, findings: readonly Fi
       continue;
     }
     const rules = new Set(checks.flatMap((c) => [...rulesFor(g, c.id)]));
-    const hits = findings.filter((f) => rules.has(f.rule) && inFlow.has(f.subjects[0]!));
+    const hits = findings.filter((f) => rules.has(f.rule) && belongs(g, f, inFlow));
     const failing = hits.filter((f) => f.severity !== "info");
     const shown = failing.length > 0 ? failing : hits;
     items.push({
       label,
       ref: practice,
       status: failing.length > 0 ? "fail" : "pass",
-      ...(shown.length > 0 ? { detail: shown[0]!.message + (shown.length > 1 ? ` (+${shown.length - 1} more)` : "") } : {}),
+      ...(shown.length > 0
+        ? { detail: (failing.length > 0 ? "" : "note: ") + shown[0]!.message + (shown.length > 1 ? ` (+${shown.length - 1} more)` : "") }
+        : {}),
       ...(shown.length > 0 ? { subjects: [...new Set(shown.flatMap((f) => f.subjects))] } : {}),
     });
   }

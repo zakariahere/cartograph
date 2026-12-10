@@ -29,8 +29,8 @@
    "updated": 1,
    "link": null,
    "locked": false,
-   "text": "shop · v26 · 2 errors · 2 warnings",
-   "originalText": "shop · v26 · 2 errors · 2 warnings",
+   "text": "shop · v33 · 2 errors · 7 warnings",
+   "originalText": "shop · v33 · 2 errors · 7 warnings",
    "fontSize": 22,
    "fontFamily": 2,
    "textAlign": "left",
@@ -43,7 +43,7 @@
    "id": "el:analytics",
    "type": "ellipse",
    "x": 800,
-   "y": 411,
+   "y": 490,
    "width": 230,
    "height": 96,
    "angle": 0,
@@ -91,7 +91,7 @@
    "id": "el:analytics:text",
    "type": "text",
    "x": 848,
-   "y": 431,
+   "y": 510,
    "width": 134,
    "height": 56,
    "angle": 0,
@@ -127,9 +127,9 @@
    "id": "note:analytics",
    "type": "rectangle",
    "x": 800,
-   "y": 517,
+   "y": 596,
    "width": 230,
-   "height": 183,
+   "height": 605,
    "angle": 0,
    "strokeColor": "#bb3045",
    "backgroundColor": "#fde8eb",
@@ -160,7 +160,12 @@
     "cartograph": {
      "findings": [
       "kafka.txn-read-uncommitted",
-      "kafka.no-dlq"
+      "kafka.no-dlq",
+      "reliability.no-bulkhead",
+      "reliability.retry-not-idempotent",
+      "reliability.unwatched-backlog",
+      "reliability.retry-not-idempotent",
+      "reliability.unwatched-backlog"
      ]
     }
    }
@@ -169,9 +174,9 @@
    "id": "note:analytics:text",
    "type": "text",
    "x": 806,
-   "y": 527,
+   "y": 606,
    "width": 218,
-   "height": 163,
+   "height": 585,
    "angle": 0,
    "strokeColor": "#0b1018",
    "backgroundColor": "transparent",
@@ -191,8 +196,8 @@
    "updated": 1,
    "link": null,
    "locked": false,
-   "text": "ERROR analytics reads payments\nwith read_uncommitted while\npayment-svc writes it\ntransactionally: aborted\nrecords get processed\n\nWARN no DLQ and no\npoison-message strategy: one\nbad record blocks its partition\nforever, or is lost",
-   "originalText": "ERROR analytics reads payments\nwith read_uncommitted while\npayment-svc writes it\ntransactionally: aborted\nrecords get processed\n\nWARN no DLQ and no\npoison-message strategy: one\nbad record blocks its partition\nforever, or is lost",
+   "text": "ERROR analytics reads payments\nwith read_uncommitted while\npayment-svc writes it\ntransactionally: aborted\nrecords get processed\n\nWARN no DLQ and no\npoison-message strategy: one\nbad record blocks its partition\nforever, or is lost\n\nWARN analytics handles critical\npayments and minor orders in\none place: a backlog or poison\nmessage in the minor input\nstalls the critical one\n\nWARN analytics gets payments at\nleast once but its processing\nis not declared idempotent: a\nredelivery after a crash or\nrebalance applies twice\n\nWARN nobody watches analytics's\nlag on payments: past 7d of\nlag, messages expire unread\n\nINFO analytics gets orders at\nleast once but its processing\nis not declared idempotent: a\nredelivery after a crash or\nrebalance applies twice\n\nINFO nobody watches analytics's\nlag on orders: past 7d of lag,\nmessages expire unread",
+   "originalText": "ERROR analytics reads payments\nwith read_uncommitted while\npayment-svc writes it\ntransactionally: aborted\nrecords get processed\n\nWARN no DLQ and no\npoison-message strategy: one\nbad record blocks its partition\nforever, or is lost\n\nWARN analytics handles critical\npayments and minor orders in\none place: a backlog or poison\nmessage in the minor input\nstalls the critical one\n\nWARN analytics gets payments at\nleast once but its processing\nis not declared idempotent: a\nredelivery after a crash or\nrebalance applies twice\n\nWARN nobody watches analytics's\nlag on payments: past 7d of\nlag, messages expire unread\n\nINFO analytics gets orders at\nleast once but its processing\nis not declared idempotent: a\nredelivery after a crash or\nrebalance applies twice\n\nINFO nobody watches analytics's\nlag on orders: past 7d of lag,\nmessages expire unread",
    "fontSize": 13,
    "fontFamily": 2,
    "textAlign": "center",
@@ -205,7 +210,7 @@
    "id": "el:billing",
    "type": "ellipse",
    "x": 800,
-   "y": 196,
+   "y": 275,
    "width": 230,
    "height": 96,
    "angle": 0,
@@ -253,7 +258,7 @@
    "id": "el:billing:text",
    "type": "text",
    "x": 839,
-   "y": 207,
+   "y": 286,
    "width": 151,
    "height": 75,
    "angle": 0,
@@ -289,7 +294,7 @@
    "id": "note:billing",
    "type": "rectangle",
    "x": 800,
-   "y": 302,
+   "y": 381,
    "width": 230,
    "height": 69,
    "angle": 0,
@@ -330,7 +335,7 @@
    "id": "note:billing:text",
    "type": "text",
    "x": 824,
-   "y": 312,
+   "y": 391,
    "width": 182,
    "height": 49,
    "angle": 0,
@@ -526,7 +531,7 @@
    "id": "el:debezium-orders",
    "type": "rectangle",
    "x": 0,
-   "y": 291,
+   "y": 454,
    "width": 230,
    "height": 96,
    "angle": 0,
@@ -570,7 +575,7 @@
    "id": "el:debezium-orders:text",
    "type": "text",
    "x": 6,
-   "y": 311,
+   "y": 474,
    "width": 218,
    "height": 56,
    "angle": 0,
@@ -599,6 +604,83 @@
    "textAlign": "center",
    "verticalAlign": "middle",
    "containerId": "el:debezium-orders",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "note:debezium-orders",
+   "type": "rectangle",
+   "x": 0,
+   "y": 560,
+   "width": 230,
+   "height": 101,
+   "angle": 0,
+   "strokeColor": "#315cfd",
+   "backgroundColor": "#e3ecff",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 3
+   },
+   "seed": 1368536463,
+   "version": 1,
+   "versionNonce": 1150427416,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "note:debezium-orders:text",
+     "type": "text"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "customData": {
+    "cartograph": {
+     "findings": [
+      "reliability.retry-not-idempotent"
+     ]
+    }
+   }
+  },
+  {
+   "id": "note:debezium-orders:text",
+   "type": "text",
+   "x": 6,
+   "y": 570,
+   "width": 218,
+   "height": 81,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 2371730320,
+   "version": 1,
+   "versionNonce": 2321397463,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "INFO debezium-orders retries\nuntil the timeout on db.orders\nwithout idempotency: a retry\nafter a lost response writes\ntwice",
+   "originalText": "INFO debezium-orders retries\nuntil the timeout on db.orders\nwithout idempotency: a retry\nafter a lost response writes\ntwice",
+   "fontSize": 13,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "note:debezium-orders",
    "autoResize": true,
    "lineHeight": 1.25
   },
@@ -679,6 +761,83 @@
    "textAlign": "center",
    "verticalAlign": "middle",
    "containerId": "el:es-sink",
+   "autoResize": true,
+   "lineHeight": 1.25
+  },
+  {
+   "id": "note:es-sink",
+   "type": "rectangle",
+   "x": 800,
+   "y": 166,
+   "width": 230,
+   "height": 69,
+   "angle": 0,
+   "strokeColor": "#315cfd",
+   "backgroundColor": "#e3ecff",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": {
+    "type": 3
+   },
+   "seed": 52766380,
+   "version": 1,
+   "versionNonce": 405096379,
+   "isDeleted": false,
+   "boundElements": [
+    {
+     "id": "note:es-sink:text",
+     "type": "text"
+    }
+   ],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "customData": {
+    "cartograph": {
+     "findings": [
+      "reliability.no-failure-path"
+     ]
+    }
+   }
+  },
+  {
+   "id": "note:es-sink:text",
+   "type": "text",
+   "x": 809,
+   "y": 176,
+   "width": 211,
+   "height": 49,
+   "angle": 0,
+   "strokeColor": "#0b1018",
+   "backgroundColor": "transparent",
+   "fillStyle": "solid",
+   "strokeWidth": 1,
+   "strokeStyle": "solid",
+   "roughness": 0,
+   "opacity": 100,
+   "groupIds": [],
+   "frameId": null,
+   "roundness": null,
+   "seed": 3671794937,
+   "version": 1,
+   "versionNonce": 4124790650,
+   "isDeleted": false,
+   "boundElements": [],
+   "updated": 1,
+   "link": null,
+   "locked": false,
+   "text": "INFO es-sink has no failure\npath: one message that always\nfails blocks it or is lost",
+   "originalText": "INFO es-sink has no failure\npath: one message that always\nfails blocks it or is lost",
+   "fontSize": 13,
+   "fontFamily": 2,
+   "textAlign": "center",
+   "verticalAlign": "middle",
+   "containerId": "note:es-sink",
    "autoResize": true,
    "lineHeight": 1.25
   },
@@ -768,7 +927,7 @@
    "x": 0,
    "y": 166,
    "width": 230,
-   "height": 85,
+   "height": 248,
    "angle": 0,
    "strokeColor": "#bb3045",
    "backgroundColor": "#fde8eb",
@@ -798,7 +957,9 @@
    "customData": {
     "cartograph": {
      "findings": [
-      "kafka.critical-durability"
+      "kafka.critical-durability",
+      "reliability.retry-not-idempotent",
+      "reliability.single-instance"
      ]
     }
    }
@@ -806,10 +967,10 @@
   {
    "id": "note:iot-gw:text",
    "type": "text",
-   "x": 13,
+   "x": 9,
    "y": 176,
-   "width": 204,
-   "height": 65,
+   "width": 211,
+   "height": 228,
    "angle": 0,
    "strokeColor": "#0b1018",
    "backgroundColor": "transparent",
@@ -829,8 +990,8 @@
    "updated": 1,
    "link": null,
    "locked": false,
-   "text": "ERROR critical producer with\nacks=1: a leader failover\nsilently drops acknowledged\nrecords",
-   "originalText": "ERROR critical producer with\nacks=1: a leader failover\nsilently drops acknowledged\nrecords",
+   "text": "ERROR critical producer with\nacks=1: a leader failover\nsilently drops acknowledged\nrecords\n\nWARN iot-gw retries until the\ntimeout on iot-telemetry\nwithout idempotency: a retry\nafter a lost response writes\ntwice\n\nWARN iot-gw is critical and\nruns one instance: a single\npoint of failure",
+   "originalText": "ERROR critical producer with\nacks=1: a leader failover\nsilently drops acknowledged\nrecords\n\nWARN iot-gw retries until the\ntimeout on iot-telemetry\nwithout idempotency: a retry\nafter a lost response writes\ntwice\n\nWARN iot-gw is critical and\nruns one instance: a single\npoint of failure",
    "fontSize": 13,
    "fontFamily": 2,
    "textAlign": "center",
@@ -1003,7 +1164,7 @@
    "id": "el:order-svc",
    "type": "rectangle",
    "x": 0,
-   "y": 427,
+   "y": 701,
    "width": 230,
    "height": 96,
    "angle": 0,
@@ -1047,7 +1208,7 @@
    "id": "el:order-svc:text",
    "type": "text",
    "x": 60,
-   "y": 447,
+   "y": 721,
    "width": 109,
    "height": 56,
    "angle": 0,
@@ -1171,7 +1332,7 @@
    "id": "el:payment-svc",
    "type": "rectangle",
    "x": 0,
-   "y": 563,
+   "y": 837,
    "width": 230,
    "height": 96,
    "angle": 0,
@@ -1215,7 +1376,7 @@
    "id": "el:payment-svc:text",
    "type": "text",
    "x": 39,
-   "y": 574,
+   "y": 848,
    "width": 151,
    "height": 75,
    "angle": 0,
@@ -1337,7 +1498,7 @@
    "x": 630,
    "y": 380,
    "width": 170,
-   "height": 79,
+   "height": 158,
    "angle": 0,
    "strokeColor": "#5d6b82",
    "backgroundColor": "transparent",
@@ -1371,7 +1532,7 @@
     ],
     [
      170,
-     79
+     158
     ]
    ],
    "lastCommittedPoint": null,
@@ -1399,7 +1560,7 @@
    "id": "edge:analytics>kafka.consumes>orders:text",
    "type": "text",
    "x": 687,
-   "y": 411,
+   "y": 451,
    "width": 56,
    "height": 16,
    "angle": 0,
@@ -1437,7 +1598,7 @@
    "x": 630,
    "y": 516,
    "width": 170,
-   "height": 57,
+   "height": 22,
    "angle": 0,
    "strokeColor": "#5d6b82",
    "backgroundColor": "transparent",
@@ -1471,7 +1632,7 @@
     ],
     [
      170,
-     -57
+     22
     ]
    ],
    "lastCommittedPoint": null,
@@ -1499,7 +1660,7 @@
    "id": "edge:analytics>kafka.consumes>payments:text",
    "type": "text",
    "x": 687,
-   "y": 479,
+   "y": 519,
    "width": 56,
    "height": 16,
    "angle": 0,
@@ -1535,9 +1696,9 @@
    "id": "edge:billing.dlq>kafka.dlq_for>billing",
    "type": "arrow",
    "x": 1030,
-   "y": 244,
+   "y": 323,
    "width": 170,
-   "height": 136,
+   "height": 215,
    "angle": 0,
    "strokeColor": "#5d6b82",
    "backgroundColor": "transparent",
@@ -1571,7 +1732,7 @@
     ],
     [
      170,
-     -136
+     -215
     ]
    ],
    "lastCommittedPoint": null,
@@ -1599,7 +1760,7 @@
    "id": "edge:billing.dlq>kafka.dlq_for>billing:text",
    "type": "text",
    "x": 1105,
-   "y": 168,
+   "y": 207,
    "width": 21,
    "height": 16,
    "angle": 0,
@@ -1637,7 +1798,7 @@
    "x": 630,
    "y": 380,
    "width": 170,
-   "height": 136,
+   "height": 57,
    "angle": 0,
    "strokeColor": "#5d6b82",
    "backgroundColor": "transparent",
@@ -1671,7 +1832,7 @@
     ],
     [
      170,
-     -136
+     -57
     ]
    ],
    "lastCommittedPoint": null,
@@ -1699,7 +1860,7 @@
    "id": "edge:billing>kafka.consumes>orders:text",
    "type": "text",
    "x": 687,
-   "y": 304,
+   "y": 343,
    "width": 56,
    "height": 16,
    "angle": 0,
@@ -1735,9 +1896,9 @@
    "id": "edge:debezium-orders>kafka.produces>db.orders",
    "type": "arrow",
    "x": 230,
-   "y": 339,
+   "y": 502,
    "width": 170,
-   "height": 95,
+   "height": 258,
    "angle": 0,
    "strokeColor": "#5d6b82",
    "backgroundColor": "transparent",
@@ -1771,7 +1932,7 @@
     ],
     [
      170,
-     -95
+     -257
     ]
    ],
    "lastCommittedPoint": null,
@@ -1799,7 +1960,7 @@
    "id": "edge:debezium-orders>kafka.produces>db.orders:text",
    "type": "text",
    "x": 287,
-   "y": 284,
+   "y": 365,
    "width": 56,
    "height": 16,
    "angle": 0,
@@ -2035,9 +2196,9 @@
    "id": "edge:order-svc>kafka.produces>orders",
    "type": "arrow",
    "x": 230,
-   "y": 475,
+   "y": 749,
    "width": 170,
-   "height": 95,
+   "height": 369,
    "angle": 0,
    "strokeColor": "#5d6b82",
    "backgroundColor": "transparent",
@@ -2071,7 +2232,7 @@
     ],
     [
      170,
-     -95
+     -369
     ]
    ],
    "lastCommittedPoint": null,
@@ -2099,7 +2260,7 @@
    "id": "edge:order-svc>kafka.produces>orders:text",
    "type": "text",
    "x": 287,
-   "y": 420,
+   "y": 556,
    "width": 56,
    "height": 16,
    "angle": 0,
@@ -2135,9 +2296,9 @@
    "id": "edge:payment-svc>kafka.produces>payments",
    "type": "arrow",
    "x": 230,
-   "y": 611,
+   "y": 885,
    "width": 170,
-   "height": 95,
+   "height": 369,
    "angle": 0,
    "strokeColor": "#5d6b82",
    "backgroundColor": "transparent",
@@ -2171,7 +2332,7 @@
     ],
     [
      170,
-     -95
+     -369
     ]
    ],
    "lastCommittedPoint": null,
@@ -2199,7 +2360,7 @@
    "id": "edge:payment-svc>kafka.produces>payments:text",
    "type": "text",
    "x": 287,
-   "y": 556,
+   "y": 692,
    "width": 56,
    "height": 16,
    "angle": 0,

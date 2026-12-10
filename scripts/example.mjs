@@ -65,9 +65,30 @@ await call("model_link", {
   ],
 });
 
+// What the design declares about resilience, as reliability: props on Kafka's own elements and edges.
+// Some gaps stay on purpose: analytics mixes critical and minor topics, nobody watches its lag,
+// and the IoT gateway is critical but runs one instance.
+await call("model_upsert", {
+  model: "shop",
+  items: [
+    { id: "order-svc", props: { "reliability:instances": 2 } },
+    { id: "payment-svc", props: { "reliability:instances": 3 } },
+    { id: "iot-gw", props: { "reliability:instances": 1 } },
+  ],
+});
+await call("model_link", {
+  model: "shop",
+  items: [
+    { from: "billing", kind: "consumes", to: "orders", props: { "reliability:idempotent": true, "reliability:max-lag": "5m" } },
+    { from: "es-sink", kind: "consumes", to: "iot-telemetry", props: { "reliability:idempotent": true, "reliability:max-lag": "15m" } },
+  ],
+});
+
 console.log(await call("model_outline", {}));
 console.log();
 console.log(await call("model_validate", {}));
+console.log();
+console.log(await call("reliability_score", {}));
 console.log();
 console.log(await call("export_excalidraw", {}));
 await client.close();

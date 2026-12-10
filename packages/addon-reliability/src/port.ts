@@ -97,9 +97,16 @@ export interface Adapter {
   readonly edges: Readonly<Record<string, EdgeMapping>>;
   /** Facts the domain implies for an element or edge, its defaults included. The lens's facet props override them. */
   facts(target: Element | Edge, m: Model, ctx: RuleCtx): Facts;
-  /**
-   * Lens checks this add-on's own rules already make, more precisely. The lens skips them on this
-   * add-on's kinds and scores the listed rules' findings in their place, so no rule runs twice.
-   */
-  readonly refines?: Readonly<Partial<Record<CheckId, readonly string[]>>>;
+  /** Lens checks this add-on's own rules already make, more precisely. */
+  readonly refines?: Readonly<Partial<Record<CheckId, Refinement>>>;
+}
+
+/**
+ * "My rules already check this, better, on these kinds." The lens skips the check where its
+ * finding would be shown on one of the kinds, and scores the rules' findings in its place,
+ * so nothing is checked twice and nothing falls between the two.
+ */
+export interface Refinement {
+  readonly rules: readonly string[];
+  readonly kinds: readonly string[];
 }

@@ -11,11 +11,11 @@ import { AVAILABLE_ADDONS } from "../src/addons.ts";
 
 const FIXTURE = join(import.meta.dirname, "../../../docs/architecture/shop.cg.jsonl");
 
-const connect = async () => {
+const connect = async (addons: string[] = ["kafka"]) => {
   const root = tmpRoot();
   mkdirSync(join(root, "docs/architecture"), { recursive: true });
   copyFileSync(FIXTURE, join(root, "docs/architecture/shop.cg.jsonl"));
-  writeFileSync(join(root, "cartograph.json"), JSON.stringify({ addons: ["kafka"] }));
+  writeFileSync(join(root, "cartograph.json"), JSON.stringify({ addons }));
   const ws = await Workspace.open(root, AVAILABLE_ADDONS);
   const server = createServer({ workspace: ws, author: "claude", extraTools: [exportTool] });
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -82,5 +82,46 @@ describe("example model (docs/architecture/shop.cg.jsonl)", () => {
     expect(await call("export_excalidraw")).toBe("wrote docs/architecture/shop.excalidraw · 13 boxes · 9 arrows · 4 notes");
     expect(JSON.parse(readFileSync(join(root, "docs/architecture/shop.excalidraw"), "utf8")).type).toBe("excalidraw");
     expect(await call("export_excalidraw", { path: "../escape.excalidraw" })).toMatch(/inside the workspace/);
+  });
+});
+
+describe("example model with the reliability lens", () => {
+  const lens = () => connect(["kafka", "reliability"]);
+
+  it("adds reliability_score and nothing else", async () => {
+    const { client } = await lens();
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    expect(names.filter((n) => !n.startsWith("model_") && n !== "export_excalidraw").sort()).toEqual(["kafka_check_ordering", "reliability_score"]);
+  });
+
+  it("adds its own gaps to model_validate, without repeating Kafka's", async () => {
+    const { call } = await lens();
+    const out = await call("model_validate");
+    expect(out).toMatch(/^W reliability\.no-bulkhead analytics,orders,payments:/m);
+    expect(out).toMatch(/^W reliability\.single-instance iot-gw:/m);
+    expect(out).toMatch(/^W reliability\.retry-not-idempotent iot-gw,/m);
+    expect(out).not.toMatch(/reliability\.no-failure-path analytics/);
+    expect(out).not.toMatch(/reliability\.not-durable/);
+  });
+
+  it("reliability_score snapshot", async () => {
+    const { call } = await lens();
+    expect(await call("reliability_score")).toMatchSnapshot();
+  });
+
+  it("fixing the payment flow through the tools lifts it to an A", async () => {
+    const { call } = await lens();
+    expect(await call("reliability_score", { flow: "payment-svc" })).toMatch(/^E payment-svc/m);
+    expect(await call("model_upsert", { items: [{ id: "analytics", props: { poison: "skip", iso: "read_committed", "reliability:bulkhead": true } }] })).toMatch(/^ok/);
+    expect(
+      await call("model_link", { items: [{ from: "analytics", kind: "consumes", to: "payments", props: { "reliability:idempotent": true, "reliability:max-lag": "2m" } }] }),
+    ).toMatch(/^ok/);
+    expect(await call("reliability_score", { flow: "payment-svc" })).toMatch(/^A payment-svc "Payment service \(critical\)" 7\/7$/m);
+  });
+
+  it("refuses a resilience prop that does not fit", async () => {
+    const { call } = await lens();
+    expect(await call("model_upsert", { items: [{ id: "main", props: { "reliability:instances": 3 } }] })).toMatch(/reliability: props do not apply to cluster/);
+    expect(await call("model_upsert", { items: [{ id: "billing", props: { "reliability:backoff": "lots" } }] })).toMatch(/billing\.reliability:backoff/);
   });
 });

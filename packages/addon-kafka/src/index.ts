@@ -5,6 +5,7 @@ import { tools } from "./tools.ts";
 
 export { K } from "./kinds.ts";
 export { checkOrdering } from "./tools.ts";
+export { kafkaReliability } from "./reliability.ts";
 
 /** Colours from the zakaria.lu palette: graphite, cloud, electric blue, ice, amber for retries. */
 const render: RenderHints = {

@@ -266,7 +266,7 @@ export interface LensResult {
 
 /**
  * Runs every check, then drops what a domain already checks itself: a finding goes when the
- * adapter of the element it is shown on refines that check.
+ * adapter of the element it is shown on refines that check for that element's kind.
  */
 export const runChecks = (g: Graph): LensResult => {
   const evaluated = new Map<CheckId, readonly string[]>();
@@ -274,7 +274,12 @@ export const runChecks = (g: Graph): LensResult => {
   for (const c of CHECKS) {
     const r = c.run(g);
     evaluated.set(c.id, r.evaluated);
-    findings.push(...r.findings.filter((f) => !g.nodes.get(f.subjects[0]!)?.adapter.refines?.[c.id]));
+    findings.push(
+      ...r.findings.filter((f) => {
+        const n = g.nodes.get(f.subjects[0]!);
+        return !n?.adapter.refines?.[c.id]?.kinds.includes(n.el.kind);
+      }),
+    );
   }
   return { findings, evaluated };
 };

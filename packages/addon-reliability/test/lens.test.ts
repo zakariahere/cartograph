@@ -51,7 +51,7 @@ const toyAdapter: Adapter = {
     if (t.kind === "toy.puts") return { timeout: "30s", retries: 3, backoff: "exponential", idempotent: true, durableWrites: true, source: { timeout: "toy default" } };
     return {};
   },
-  refines: { "reliability.no-failure-path": ["toy.no-park"] },
+  refines: { "reliability.no-failure-path": { rules: ["toy.no-park"], kinds: ["toy.svc"] } },
 };
 
 const lens = reliability([toyAdapter]);

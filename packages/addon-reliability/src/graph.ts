@@ -142,6 +142,15 @@ export const flows = (g: Graph): Flow[] => {
   });
 };
 
-/** Every element and edge kind some adapter maps: where the facet may go. */
+/** Every service, buffer and edge kind some adapter maps: where the facet may go. Infra takes none. */
 export const mappedKinds = (adapters: readonly Adapter[]): string[] =>
-  [...new Set(adapters.flatMap((a) => [...Object.keys(a.nodes), ...Object.keys(a.edges)]))].sort(byKey);
+  [
+    ...new Set(
+      adapters.flatMap((a) => [
+        ...Object.entries(a.nodes)
+          .filter(([, role]) => role !== "infra")
+          .map(([k]) => k),
+        ...Object.keys(a.edges),
+      ]),
+    ),
+  ].sort(byKey);

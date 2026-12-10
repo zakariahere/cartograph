@@ -3,8 +3,8 @@
 exports[`example model (docs/architecture/shop.cg.jsonl) > model_get and kafka_check_ordering snapshots 1`] = `
 "orders topic @orders-domain p=3 rf=2 ~isr=1 ret=7d ~cleanup=delete key=orderId order=per-key ~critical=false cluster=main
 < consumes analytics consumer_group members=2
-< consumes billing consumer_group members=4 iso=read_committed commit=sync
-< produces order-svc producer "Order service" key=orderId"
+< consumes {reliability:idempotent=true reliability:max-lag=5m} billing consumer_group members=4 iso=read_committed commit=sync
+< produces order-svc producer "Order service" key=orderId reliability:instances=2"
 `;
 
 exports[`example model (docs/architecture/shop.cg.jsonl) > model_get and kafka_check_ordering snapshots 2`] = `
@@ -41,4 +41,35 @@ E kafka.critical-durability iot-gw: critical producer with acks=1: a leader fail
 E kafka.txn-read-uncommitted analytics,payment-svc,payments: analytics reads payments with read_uncommitted while payment-svc writes it transactionally: aborted records get processed fix: isolation.level=read_committed on analytics
 W kafka.idle-members billing,orders: 4 members for 3 partition(s) of orders: 1 member(s) idle fix: members=3, or partitions>=4 if the throughput needs it
 W kafka.no-dlq analytics: no DLQ and no poison-message strategy: one bad record blocks its partition forever, or is lost fix: add a topic with dlq_for -> analytics, or set poison.strategy"
+`;
+
+exports[`example model with the reliability lens > reliability_score snapshot 1`] = `
+"4 flow(s), worst first
+E payment-svc "Payment service (critical)" 3/7
+  ok   REL05-BP05 Client timeouts
+  ok   REL05-BP03 Limited retries with backoff
+  FAIL REL04-BP04 Idempotent operations: analytics gets payments at least once but its processing is not declared idempotent: a redelivery after a crash or rebalance applies twice
+  FAIL REL05 A failure path for bad messages: no DLQ and no poison-message strategy: one bad record blocks its partition forever, or is lost
+  FAIL REL05-BP04 Bounded, watched queues: nobody watches analytics's lag on payments: past 7d of lag, messages expire unread
+  FAIL REL10 Fault isolation (bulkheads): analytics handles critical payments and minor orders in one place: a backlog or poison message in the minor input stalls the critical one
+  ok   REL11 Redundancy and durability
+D iot-gw "IoT gateway (critical)" 4/6
+  ok   REL05-BP05 Client timeouts
+  ok   REL05-BP03 Limited retries with backoff
+  FAIL REL04-BP04 Idempotent operations: iot-gw retries until the timeout on iot-telemetry without idempotency: a retry after a lost response writes twice
+  ok   REL05 A failure path for bad messages: note: es-sink has no failure path: one message that always fails blocks it or is lost
+  ok   REL05-BP04 Bounded, watched queues
+  FAIL REL11 Redundancy and durability: iot-gw is critical and runs one instance: a single point of failure (+1 more)
+C order-svc "Order service" 5/7
+  ok   REL05-BP05 Client timeouts
+  ok   REL05-BP03 Limited retries with backoff
+  ok   REL04-BP04 Idempotent operations: note: analytics gets orders at least once but its processing is not declared idempotent: a redelivery after a crash or rebalance applies twice
+  FAIL REL05 A failure path for bad messages: no DLQ and no poison-message strategy: one bad record blocks its partition forever, or is lost
+  ok   REL05-BP04 Bounded, watched queues: note: nobody watches analytics's lag on orders: past 7d of lag, messages expire unread
+  FAIL REL10 Fault isolation (bulkheads): analytics handles critical payments and minor orders in one place: a backlog or poison message in the minor input stalls the critical one
+  ok   REL11 Redundancy and durability
+A debezium-orders "Debezium source (orders DB)" 3/3
+  ok   REL05-BP05 Client timeouts
+  ok   REL05-BP03 Limited retries with backoff
+  ok   REL04-BP04 Idempotent operations: note: debezium-orders retries until the timeout on db.orders without idempotency: a retry after a lost response writes twice"
 `;

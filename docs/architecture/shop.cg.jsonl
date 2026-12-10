@@ -9,19 +9,19 @@
 {"t":"el","id":"db.orders","kind":"kafka.topic","name":"db.orders (CDC)","group":"orders-domain","props":{"cleanup.policy":"compact","cluster":"main","key":"orders.id","min.insync.replicas":2,"partitions":3,"replication.factor":3}}
 {"t":"el","id":"debezium-orders","kind":"kafka.connector","name":"Debezium source (orders DB)","group":"orders-domain","props":{"class":"io.debezium.connector.postgresql.PostgresConnector","type":"source"}}
 {"t":"el","id":"es-sink","kind":"kafka.connector","name":"Elasticsearch sink","group":"iot","props":{"class":"io.confluent.connect.elasticsearch.ElasticsearchSinkConnector","tasks":3,"type":"sink"}}
-{"t":"el","id":"iot-gw","kind":"kafka.producer","name":"IoT gateway","group":"iot","props":{"acks":"1","critical":true,"key.strategy":"deviceId"}}
+{"t":"el","id":"iot-gw","kind":"kafka.producer","name":"IoT gateway","group":"iot","props":{"acks":"1","critical":true,"key.strategy":"deviceId","reliability:instances":1}}
 {"t":"el","id":"iot-telemetry","kind":"kafka.topic","name":"iot-telemetry","group":"iot","props":{"cluster":"main","key":"deviceId","min.insync.replicas":2,"partitions":12,"replication.factor":3,"retention":"3d"}}
 {"t":"el","id":"main","kind":"kafka.cluster","name":"Main cluster","group":"platform","props":{"brokers":3,"provider":"self-managed"}}
-{"t":"el","id":"order-svc","kind":"kafka.producer","name":"Order service","group":"orders-domain","props":{"key.strategy":"orderId"}}
+{"t":"el","id":"order-svc","kind":"kafka.producer","name":"Order service","group":"orders-domain","props":{"key.strategy":"orderId","reliability:instances":2}}
 {"t":"el","id":"orders","kind":"kafka.topic","name":"orders","group":"orders-domain","props":{"cluster":"main","key":"orderId","ordering":"per-key","partitions":3,"replication.factor":2,"retention":"7d"}}
-{"t":"el","id":"payment-svc","kind":"kafka.producer","name":"Payment service","group":"payments-domain","props":{"key.strategy":"paymentId","transactional.id":"payment-svc-tx"}}
+{"t":"el","id":"payment-svc","kind":"kafka.producer","name":"Payment service","group":"payments-domain","props":{"key.strategy":"paymentId","reliability:instances":3,"transactional.id":"payment-svc-tx"}}
 {"t":"el","id":"payments","kind":"kafka.topic","name":"payments","group":"payments-domain","props":{"cluster":"main","critical":true,"key":"paymentId","min.insync.replicas":2,"ordering":"per-key","partitions":6,"replication.factor":3}}
 {"t":"edge","id":"analytics>kafka.consumes>orders","kind":"kafka.consumes","from":"analytics","to":"orders"}
 {"t":"edge","id":"analytics>kafka.consumes>payments","kind":"kafka.consumes","from":"analytics","to":"payments"}
 {"t":"edge","id":"billing.dlq>kafka.dlq_for>billing","kind":"kafka.dlq_for","from":"billing.dlq","to":"billing"}
-{"t":"edge","id":"billing>kafka.consumes>orders","kind":"kafka.consumes","from":"billing","to":"orders"}
+{"t":"edge","id":"billing>kafka.consumes>orders","kind":"kafka.consumes","from":"billing","to":"orders","props":{"reliability:idempotent":true,"reliability:max-lag":"5m"}}
 {"t":"edge","id":"debezium-orders>kafka.produces>db.orders","kind":"kafka.produces","from":"debezium-orders","to":"db.orders"}
-{"t":"edge","id":"es-sink>kafka.consumes>iot-telemetry","kind":"kafka.consumes","from":"es-sink","to":"iot-telemetry"}
+{"t":"edge","id":"es-sink>kafka.consumes>iot-telemetry","kind":"kafka.consumes","from":"es-sink","to":"iot-telemetry","props":{"reliability:idempotent":true,"reliability:max-lag":"15m"}}
 {"t":"edge","id":"iot-gw>kafka.produces>iot-telemetry","kind":"kafka.produces","from":"iot-gw","to":"iot-telemetry"}
 {"t":"edge","id":"order-svc>kafka.produces>orders","kind":"kafka.produces","from":"order-svc","to":"orders"}
 {"t":"edge","id":"payment-svc>kafka.produces>payments","kind":"kafka.produces","from":"payment-svc","to":"payments"}
