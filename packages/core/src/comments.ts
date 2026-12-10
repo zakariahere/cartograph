@@ -21,12 +21,16 @@ export const COMMENTS_EXT = ".comments.jsonl";
 
 export const MAX_COMMENT = 4000;
 
+const EventId = z.string().regex(/^[\w.:-]{1,64}$/);
+
 const AddEvent = z
   .object({
     ev: z.literal("add"),
-    id: z.string().min(1).max(64),
+    id: EventId,
     at: z.string(),
     by: z.string().min(1).max(60),
+    /** Written by an agent through its tools; set by the server, never by a page, so a name cannot fake it. */
+    agent: z.literal(true).optional(),
     /** The element, edge or group it is pinned to; absent for a comment on the whole model. */
     on: z.string().optional(),
     /** The name of what it is pinned to when written: what a detached comment still shows. */
@@ -40,7 +44,7 @@ const AddEvent = z
 const ResolveEvent = z
   .object({
     ev: z.enum(["resolve", "reopen"]),
-    id: z.string().min(1).max(64),
+    id: EventId,
     at: z.string(),
     by: z.string().min(1).max(60),
     /** The thread. */
@@ -54,6 +58,8 @@ export type CommentEvent = z.infer<typeof CommentEvent>;
 export interface Reply {
   readonly id: string;
   readonly by: string;
+  /** Written by an agent (Claude) through its tools. */
+  readonly agent?: boolean;
   readonly at: string;
   readonly text: string;
 }
@@ -70,7 +76,7 @@ export interface Thread extends Reply {
 
 /** Canonical line: fixed key order, so the same event always serializes to the same bytes. */
 export const serializeCommentEvent = (e: CommentEvent): string => {
-  const keys = ["ev", "id", "at", "by", "on", "name", "re", "text"] as const;
+  const keys = ["ev", "id", "at", "by", "agent", "on", "name", "re", "text"] as const;
   const o: Record<string, unknown> = {};
   for (const k of keys) if ((e as Record<string, unknown>)[k] !== undefined) o[k] = (e as Record<string, unknown>)[k];
   return JSON.stringify(o);
@@ -108,7 +114,7 @@ export const threadsOf = (events: readonly CommentEvent[]): Thread[] => {
     }
     const t = threads.get(e.re!);
     if (!t) return false;
-    if (e.ev === "add") t.replies.push({ id: e.id, by: e.by, at: e.at, text: e.text });
+    if (e.ev === "add") t.replies.push({ id: e.id, by: e.by, ...(e.agent ? { agent: true } : {}), at: e.at, text: e.text });
     else {
       t.resolved = e.ev === "resolve";
       if (t.resolved) t.resolvedBy = e.by;
@@ -123,6 +129,7 @@ export const threadsOf = (events: readonly CommentEvent[]): Thread[] => {
   return [...threads.values()].map((t) => ({
     id: t.root.id,
     by: t.root.by,
+    ...(t.root.agent ? { agent: true } : {}),
     at: t.root.at,
     text: t.root.text,
     ...(t.root.on !== undefined ? { on: t.root.on } : {}),
@@ -167,18 +174,26 @@ export class Comments {
     return threadsOf(await this.events(model));
   }
 
-  /** Starts a thread, pinned to `on` when given. */
-  add(model: string, by: string, text: string, pin?: { on: string; name?: string }): Promise<Thread> {
+  /** Starts a thread, pinned to `on` when given. `agent` marks Claude's own words; only its tools pass it. */
+  add(model: string, by: string, text: string, pin?: { on: string; name?: string }, agent = false): Promise<Thread> {
     return this.write(model, async () => {
-      const e: CommentEvent = { ev: "add", id: this.newId(), at: this.now().toISOString(), by, text: clean(text), ...(pin ? { on: pin.on, ...(pin.name ? { name: pin.name } : {}) } : {}) };
+      const e: CommentEvent = {
+        ev: "add",
+        id: this.newId(),
+        at: this.now().toISOString(),
+        by,
+        ...(agent ? { agent: true as const } : {}),
+        text: clean(text),
+        ...(pin ? { on: pin.on, ...(pin.name ? { name: pin.name } : {}) } : {}),
+      };
       return { event: e, result: (threads: Thread[]) => threads.find((t) => t.id === e.id)! };
     });
   }
 
-  reply(model: string, by: string, thread: string, text: string): Promise<Thread> {
+  reply(model: string, by: string, thread: string, text: string, agent = false): Promise<Thread> {
     return this.write(model, async (threads) => {
       if (!threads.some((t) => t.id === thread)) throw new OpError(`no comment thread "${thread}" on ${model}`);
-      const e: CommentEvent = { ev: "add", id: this.newId(), at: this.now().toISOString(), by, re: thread, text: clean(text) };
+      const e: CommentEvent = { ev: "add", id: this.newId(), at: this.now().toISOString(), by, ...(agent ? { agent: true as const } : {}), re: thread, text: clean(text) };
       return { event: e, result: (ts: Thread[]) => ts.find((t) => t.id === thread)! };
     });
   }

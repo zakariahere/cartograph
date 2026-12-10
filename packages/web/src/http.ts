@@ -117,6 +117,9 @@ class HttpError extends Error {
 
 const MAX_BODY = 64 * 1024;
 
+/** What a display name may hold: letters (any script), digits, spaces and . ' _ - */
+const NAME = /^[\p{L}\p{N} .'_-]{1,40}$/u;
+
 const readJson = (req: IncomingMessage): Promise<unknown> =>
   new Promise((ok, fail) => {
     let size = 0;
@@ -214,8 +217,12 @@ export const startWebServer = async (opts: WebOptions): Promise<WebServer> => {
     return ws.load(name);
   };
 
-  const reserved = new Set(["claude", "import", "external", ...(opts.reservedNames ?? [])].map((n) => n.trim().toLowerCase()));
-  const isReserved = (name: string | undefined) => !!name && reserved.has(name.trim().toLowerCase());
+  // Compared as skeletons: compatibility-normalized, lowercase, letters and digits only, so
+  // "C l a u d e", "ｃｌａｕｄｅ" or a zero-width joiner do not slip through. Names may only use
+  // letters, digits, spaces and . ' _ - anyway (PeerPatch), and the page never sets the agent flag.
+  const skeleton = (n: string) => n.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const reserved = new Set(["claude", "import", "external", ...(opts.reservedNames ?? [])].map(skeleton));
+  const isReserved = (name: string | undefined) => !!name && (reserved.has(skeleton(name)) || !NAME.test(name.normalize("NFKC").trim()));
 
   /** The participant a post comes from: its stream must be open. */
   const who = (req: IncomingMessage) => {

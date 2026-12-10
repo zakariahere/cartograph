@@ -1,14 +1,15 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
-import { tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { type LiveChannel, type PeerState, type PresenceEvent, type ToolSpec, type Workspace, agentPeer } from "@cartograph/core";
 
 /**
  * One room per workspace. The process that serves the web view writes where it listens into a
- * per-user file outside the repo, keyed by the workspace path, so no clone can ship one. A second
+ * file in the user's home (~/.cartograph/rooms, mode 0700), keyed by the workspace path: no clone
+ * can ship one, and no other user of the machine can plant one. A second
  * Cartograph process on the same workspace, typically the one
  * Claude Code starts while `npm run view` already runs, finds it there and joins that room: it
  * relays its agent's presence instead of opening a second view nobody looks at. Model changes and
@@ -24,9 +25,21 @@ interface RoomFile extends RoomInfo {
   readonly root: string;
 }
 
-const ROOMS_DIR = join(tmpdir(), "cartograph-rooms");
+const ROOMS_DIR = join(homedir(), ".cartograph", "rooms");
 
-/** Where the room of the workspace at `root` is advertised: per user (the OS temp folder), never in the repo. */
+/** A real folder (no symlink) that this user owns. Windows has no uids: the home folder is per user there. */
+const trustedDir = async (dir: string): Promise<boolean> => {
+  const st = await lstat(dir);
+  if (!st.isDirectory() || st.isSymbolicLink()) return false;
+  return process.getuid === undefined || (st.uid === process.getuid() && (st.mode & 0o022) === 0);
+};
+
+const trustedFile = async (file: string): Promise<boolean> => {
+  const st = await lstat(file);
+  return st.isFile() && (process.getuid === undefined || st.uid === process.getuid());
+};
+
+/** Where the room of the workspace at `root` is advertised: per user, never in the repo. */
 export const roomPath = (root: string): string => {
   const key = process.platform === "win32" ? resolve(root).toLowerCase() : resolve(root);
   return join(ROOMS_DIR, createHash("sha256").update(key).digest("hex").slice(0, 32) + ".json");
@@ -45,6 +58,7 @@ export const openRoom = async (ws: Workspace, info: RoomInfo): Promise<boolean> 
   const file: RoomFile = { ...info, pid: process.pid, root: ws.root };
   const p = roomPath(ws.root);
   await mkdir(ROOMS_DIR, { recursive: true, mode: 0o700 });
+  if (!(await trustedDir(ROOMS_DIR))) throw new Error(`${ROOMS_DIR} is not a private folder of this user: not advertising the view`);
   const tmp = `${p}.${randomBytes(4).toString("hex")}.tmp`;
   await writeFile(tmp, JSON.stringify(file, null, 2) + "\n", { encoding: "utf8", flag: "wx", mode: 0o600 });
   await rename(tmp, p);
@@ -98,6 +112,7 @@ export const findRoom = async (root: string, timeoutMs = 1000): Promise<RoomInfo
   const p = roomPath(abs);
   if (!existsSync(p)) return undefined;
   try {
+    if (!(await trustedDir(ROOMS_DIR)) || !(await trustedFile(p))) return undefined;
     const f = JSON.parse(await readFile(p, "utf8")) as RoomFile;
     // only ever talk to a process on this machine, and only one that is still running
     if (typeof f.url !== "string" || !loopbackUrl(f.url) || typeof f.token !== "string" || !samePath(f.root ?? "", abs)) return undefined;

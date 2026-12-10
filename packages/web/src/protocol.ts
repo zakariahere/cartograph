@@ -171,6 +171,8 @@ export type Presence =
 export interface ReplyView {
   readonly id: string;
   readonly by: string;
+  /** Written by an agent (Claude) through its tools: set by the server, never by a name. */
+  readonly agent?: boolean;
   readonly at: string;
   readonly text: string;
 }

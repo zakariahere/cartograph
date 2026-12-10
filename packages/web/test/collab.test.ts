@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { type ClientRequest, request } from "node:http";
 import { join } from "node:path";
 import { Workspace } from "@cartograph/core";
@@ -180,6 +180,7 @@ describe("comments", () => {
     expect(made.status).toBe(201);
     const t = made.body as ThreadView;
     expect(t).toMatchObject({ by: "Zak", on: "orders", name: "orders", resolved: false });
+    expect(t.agent).toBeUndefined(); // only Claude's tools mark a comment as the agent's
     await ana.next((e) => e.type === "comments" && e.model === "shop");
     await post(ui, `/api/models/shop/comments/${t.id}`, { text: "Cost. We accept it for now." }, as(ana));
     const done = await post(ui, `/api/models/shop/comments/${t.id}/resolve`, { resolved: true }, as(zak));
@@ -290,6 +291,7 @@ describe("Claude in the room", () => {
     expect(await findRoom(root)).toBeUndefined();
     writeFileSync(roomPath(root), JSON.stringify({ url: ui.url, token: "t", root }));
     expect(await findRoom(root)).toBeUndefined();
+    rmSync(roomPath(root));
   });
 
   it("nobody can join or rename themselves as Claude", async () => {
@@ -298,7 +300,8 @@ describe("Claude in the room", () => {
     expect(hub.present.get(fake.peer)?.name).toBe("Guest");
     expect((await post(ui, "/api/presence", { name: "CLAUDE " }, as(fake))).status).toBe(400);
     expect((await post(ui, "/api/presence", { name: "external" }, as(fake))).status).toBe(400);
-    expect((await post(ui, "/api/presence", { name: "Zak" }, as(fake))).status).toBe(204);
+    for (const name of ["C l a u d e", "ｃｌａｕｄｅ", "Clau\u200dde", "<b>x</b>"]) expect((await post(ui, "/api/presence", { name }, as(fake))).status).toBe(400);
+    expect((await post(ui, "/api/presence", { name: "Zoë O'Neil" }, as(fake))).status).toBe(204);
   });
 });
 
