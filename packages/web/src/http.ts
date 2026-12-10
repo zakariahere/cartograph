@@ -35,6 +35,11 @@ export interface WebOptions {
   readonly host?: string;
   /** When the port is taken, listen on a free one instead of failing. */
   readonly fallback?: boolean;
+  /**
+   * Names a person cannot take in the room: the agents' (Claude's) and the log's own authors.
+   * Names are not authentication on a local tool, but nobody should be able to speak as Claude.
+   */
+  readonly reservedNames?: readonly string[];
   /** Secret other Cartograph processes on this workspace present to relay their agent's presence. */
   readonly roomToken?: string;
   /**
@@ -209,6 +214,9 @@ export const startWebServer = async (opts: WebOptions): Promise<WebServer> => {
     return ws.load(name);
   };
 
+  const reserved = new Set(["claude", "import", "external", ...(opts.reservedNames ?? [])].map((n) => n.trim().toLowerCase()));
+  const isReserved = (name: string | undefined) => !!name && reserved.has(name.trim().toLowerCase());
+
   /** The participant a post comes from: its stream must be open. */
   const who = (req: IncomingMessage) => {
     const peer = hub.peerOf(req.headers["x-cartograph-peer"] as string | undefined);
@@ -218,8 +226,9 @@ export const startWebServer = async (opts: WebOptions): Promise<WebServer> => {
 
   const get = async (res: ServerResponse, url: URL, parts: string[]) => {
     if (parts[0] === "events" && parts.length === 1) {
+      const asked = url.searchParams.get("name") ?? undefined;
       const join = url.searchParams.has("join")
-        ? { ...(url.searchParams.get("name") ? { name: url.searchParams.get("name")! } : {}), ...(url.searchParams.get("color") ? { color: url.searchParams.get("color")! } : {}) }
+        ? { ...(asked && !isReserved(asked) ? { name: asked } : {}), ...(url.searchParams.get("color") ? { color: url.searchParams.get("color")! } : {}) }
         : undefined;
       hub.attach(res, join);
       return;
@@ -251,7 +260,9 @@ export const startWebServer = async (opts: WebOptions): Promise<WebServer> => {
     }
     if (parts[0] === "presence" && parts.length === 1) {
       const { peer } = who(req);
-      hub.patch(peer, parse(PeerPatch, await readJson(req)));
+      const patch = parse(PeerPatch, await readJson(req));
+      if (isReserved(patch.name)) throw new HttpError(400, `"${patch.name}" is taken: it names an agent or the log itself`);
+      hub.patch(peer, patch);
       res.writeHead(204).end();
       return;
     }

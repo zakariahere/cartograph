@@ -1,22 +1,15 @@
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import {
-  type LiveChannel,
-  type PeerState,
-  type PresenceEvent,
-  type ToolSpec,
-  type Workspace,
-  type WorkspaceConfig,
-  agentPeer,
-  readConfig,
-  safeWriteFile,
-} from "@cartograph/core";
+import { type LiveChannel, type PeerState, type PresenceEvent, type ToolSpec, type Workspace, agentPeer } from "@cartograph/core";
 
 /**
- * One room per workspace. The process that serves the web view writes where it listens into the
- * (gitignored) op log folder. A second Cartograph process on the same workspace, typically the one
+ * One room per workspace. The process that serves the web view writes where it listens into a
+ * per-user file outside the repo, keyed by the workspace path, so no clone can ship one. A second
+ * Cartograph process on the same workspace, typically the one
  * Claude Code starts while `npm run view` already runs, finds it there and joins that room: it
  * relays its agent's presence instead of opening a second view nobody looks at. Model changes and
  * comments need no relay: they go through the files, which the serving process watches.
@@ -31,17 +24,36 @@ interface RoomFile extends RoomInfo {
   readonly root: string;
 }
 
-const roomPath = (root: string, config: WorkspaceConfig) => join(root, config.opLog, "room.json");
+const ROOMS_DIR = join(tmpdir(), "cartograph-rooms");
+
+/** Where the room of the workspace at `root` is advertised: per user (the OS temp folder), never in the repo. */
+export const roomPath = (root: string): string => {
+  const key = process.platform === "win32" ? resolve(root).toLowerCase() : resolve(root);
+  return join(ROOMS_DIR, createHash("sha256").update(key).digest("hex").slice(0, 32) + ".json");
+};
+
+const loopbackUrl = (url: string): boolean => {
+  try {
+    const u = new URL(url);
+    return u.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(u.hostname);
+  } catch {
+    return false;
+  }
+};
 
 export const openRoom = async (ws: Workspace, info: RoomInfo): Promise<boolean> => {
   const file: RoomFile = { ...info, pid: process.pid, root: ws.root };
-  await safeWriteFile(ws.root, roomPath(ws.root, ws.config), JSON.stringify(file, null, 2) + "\n");
+  const p = roomPath(ws.root);
+  await mkdir(ROOMS_DIR, { recursive: true, mode: 0o700 });
+  const tmp = `${p}.${randomBytes(4).toString("hex")}.tmp`;
+  await writeFile(tmp, JSON.stringify(file, null, 2) + "\n", { encoding: "utf8", flag: "wx", mode: 0o600 });
+  await rename(tmp, p);
   return true;
 };
 
 /** Removes the room file if it is still ours. */
 export const closeRoom = async (ws: Workspace, token: string): Promise<void> => {
-  const p = roomPath(ws.root, ws.config);
+  const p = roomPath(ws.root);
   if (!existsSync(p)) return;
   const cur = JSON.parse(await readFile(p, "utf8")) as Partial<RoomFile>;
   if (cur.token === token) await rm(p, { force: true });
@@ -83,12 +95,13 @@ const getJson = (url: string, timeoutMs: number): Promise<unknown> =>
 /** The live room of the workspace at `root`, if a Cartograph process serves one and answers. */
 export const findRoom = async (root: string, timeoutMs = 1000): Promise<RoomInfo | undefined> => {
   const abs = resolve(root);
-  const p = roomPath(abs, await readConfig(abs));
+  const p = roomPath(abs);
   if (!existsSync(p)) return undefined;
   try {
     const f = JSON.parse(await readFile(p, "utf8")) as RoomFile;
-    if (typeof f.url !== "string" || typeof f.token !== "string" || !samePath(f.root ?? "", abs)) return undefined;
-    if (typeof f.pid === "number" && f.pid !== process.pid && !alive(f.pid)) return undefined;
+    // only ever talk to a process on this machine, and only one that is still running
+    if (typeof f.url !== "string" || !loopbackUrl(f.url) || typeof f.token !== "string" || !samePath(f.root ?? "", abs)) return undefined;
+    if (typeof f.pid !== "number" || (f.pid !== process.pid && !alive(f.pid))) return undefined;
     const info = (await getJson(new URL("api/workspace", f.url).toString(), timeoutMs)) as { root?: string } | undefined;
     return info?.root && samePath(info.root, abs) ? { url: f.url, token: f.token } : undefined;
   } catch {

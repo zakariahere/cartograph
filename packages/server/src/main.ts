@@ -65,7 +65,7 @@ const main = async () => {
     process.stderr.write(`[cartograph] joined the live view at ${room.url}\n`);
   } else if (!uiOff) {
     const port = Number(arg("--ui-port") ?? process.env.CARTOGRAPH_UI_PORT ?? DEFAULT_UI_PORT);
-    ui = await startLiveUi({ workspace, hub, assets: assetsDir(), port, lan: flag("--lan") });
+    ui = await startLiveUi({ workspace, hub, assets: assetsDir(), port, lan: flag("--lan"), reservedNames: [author] });
     view = ui;
     process.stderr.write(`[cartograph] live view ${ui.url}\n`);
     if (ui.lanUrl) process.stderr.write(`[cartograph] on your network: ${ui.lanUrl}\n`);

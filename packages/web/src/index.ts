@@ -8,7 +8,7 @@ import { closeRoom, openRoom } from "./room.ts";
 import { activity } from "./viewmodel.ts";
 
 export { Hub } from "./hub.ts";
-export { RelayChannel, agentPresence, findRoom, type RoomInfo } from "./room.ts";
+export { RelayChannel, agentPresence, findRoom, roomPath, type RoomInfo } from "./room.ts";
 export { startWebServer, type WebServer } from "./http.ts";
 export { activity, toModelView } from "./viewmodel.ts";
 export type * from "./protocol.ts";
@@ -25,6 +25,8 @@ export interface LiveUiOptions {
   readonly lan?: boolean;
   /** Advertise this view in the workspace, so a second Cartograph process joins it. Default true. */
   readonly advertise?: boolean;
+  /** Names people cannot take: the agent's author name, beyond "claude", "import", "external". */
+  readonly reservedNames?: readonly string[];
 }
 
 export interface LiveUi extends WebServer {

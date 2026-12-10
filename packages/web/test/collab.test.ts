@@ -5,7 +5,7 @@ import { Workspace } from "@cartograph/core";
 import { kafka } from "@cartograph/addon-kafka";
 import { afterEach, describe, expect, it } from "vitest";
 import { tmpRoot } from "../../core/test/fixtures.ts";
-import { Hub, type LiveUi, RelayChannel, type ServerEvent, type ThreadView, agentPresence, findRoom, startLiveUi } from "../src/index.ts";
+import { Hub, type LiveUi, RelayChannel, type ServerEvent, type ThreadView, agentPresence, findRoom, roomPath, startLiveUi } from "../src/index.ts";
 
 const FIXTURE = join(import.meta.dirname, "../../../docs/architecture/shop.cg.jsonl");
 
@@ -256,7 +256,8 @@ describe("Claude in the room", () => {
   it("a second process finds the room through the workspace and relays Claude's presence into it", async () => {
     const { root, ui } = await setup();
     const zak = await Tab.join(ui, "Zak");
-    expect(existsSync(join(root, ".cartograph/room.json"))).toBe(true);
+    expect(existsSync(roomPath(root))).toBe(true);
+    expect(roomPath(root).startsWith(root)).toBe(false); // per user, never in the repo
     const room = await findRoom(root);
     expect(room?.url).toBe(ui.url);
     const relay = new RelayChannel(room!);
@@ -272,19 +273,32 @@ describe("Claude in the room", () => {
     const zak = await Tab.join(ui, "Zak");
     const event = { type: "state", peer: "agent:claude", state: { name: "Claude", color: "#0875ff" } };
     expect((await post(ui, "/api/relay", event, { authorization: "Bearer wrong" })).status).toBe(403);
-    const token = JSON.parse(readFileSync(join(root, ".cartograph/room.json"), "utf8")).token;
+    const token = JSON.parse(readFileSync(roomPath(root), "utf8")).token;
     expect((await post(ui, "/api/relay", event, { authorization: `Bearer ${token}`, origin: ui.url.replace(/\/$/, "") })).status).toBe(403);
     expect((await post(ui, "/api/relay", { ...event, peer: zak.peer }, { authorization: `Bearer ${token}` })).status).toBe(400);
     expect((await post(ui, "/api/relay", event, { authorization: `Bearer ${token}` })).status).toBe(200);
   });
 
-  it("the room file goes with the view; a stale one is ignored", async () => {
+  it("the room file goes with the view; a stale one, or one pointing off this machine, is ignored", async () => {
     const { root, ui } = await setup();
     await ui.close();
     open.splice(open.indexOf(ui), 1);
-    expect(existsSync(join(root, ".cartograph/room.json"))).toBe(false);
-    writeFileSync(join(root, ".cartograph/room.json"), JSON.stringify({ url: "http://127.0.0.1:1/", token: "t", pid: 999999, root }));
+    expect(existsSync(roomPath(root))).toBe(false);
+    writeFileSync(roomPath(root), JSON.stringify({ url: "http://127.0.0.1:1/", token: "t", pid: 999999, root }));
     expect(await findRoom(root)).toBeUndefined();
+    writeFileSync(roomPath(root), JSON.stringify({ url: "http://10.1.2.3:7420/", token: "t", pid: process.pid, root }));
+    expect(await findRoom(root)).toBeUndefined();
+    writeFileSync(roomPath(root), JSON.stringify({ url: ui.url, token: "t", root }));
+    expect(await findRoom(root)).toBeUndefined();
+  });
+
+  it("nobody can join or rename themselves as Claude", async () => {
+    const { ui, hub } = await setup();
+    const fake = await Tab.join(ui, "Claude");
+    expect(hub.present.get(fake.peer)?.name).toBe("Guest");
+    expect((await post(ui, "/api/presence", { name: "CLAUDE " }, as(fake))).status).toBe(400);
+    expect((await post(ui, "/api/presence", { name: "external" }, as(fake))).status).toBe(400);
+    expect((await post(ui, "/api/presence", { name: "Zak" }, as(fake))).status).toBe(204);
   });
 });
 
