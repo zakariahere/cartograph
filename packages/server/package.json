@@ -12,6 +12,7 @@
     "@cartograph/mcp": "*",
     "@cartograph/render-excalidraw": "*",
     "@cartograph/addon-kafka": "*",
-    "@modelcontextprotocol/sdk": "^1.32.2"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@cartograph/web": "*"
   }
 }

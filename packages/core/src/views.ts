@@ -232,21 +232,49 @@ const opLine = (reg: Registry, before: Model, op: Op): string => {
   }
 };
 
+/** One transaction of the log, its ops already in the line format. */
+export interface HistoryEntry {
+  /** Model version after the transaction. */
+  readonly version: number;
+  /** Version before it. */
+  readonly from: number;
+  readonly txId: string;
+  readonly author: string;
+  readonly at: string;
+  readonly lines: readonly string[];
+  /** Ids of the elements, edges and groups the transaction touched (edge ends included). */
+  readonly touched: readonly string[];
+}
+
+/** Transactions after `since`, oldest first. */
+export const history = (reg: Registry, name: string, log: readonly Envelope[], since: number): HistoryEntry[] => {
+  const out: { version: number; from: number; txId: string; author: string; at: string; lines: string[]; touched: Set<string> }[] = [];
+  let m = replay(name, log, since);
+  for (const e of log) {
+    if (e.seq <= since) continue;
+    let cur = out[out.length - 1];
+    if (!cur || cur.txId !== e.txId) {
+      cur = { version: e.seq, from: e.seq - 1, txId: e.txId, author: e.author, at: e.at, lines: [], touched: new Set() };
+      out.push(cur);
+    }
+    cur.version = e.seq;
+    cur.lines.push(opLine(reg, m, e.op));
+    cur.touched.add(e.op.id);
+    if (e.op.op === "link") cur.touched.add(e.op.from).add(e.op.to);
+    if (e.op.op === "remove") {
+      const edge = m.edges.get(e.op.id);
+      if (edge) cur.touched.add(edge.from).add(edge.to);
+    }
+    m = applyOp(m, e.op);
+  }
+  return out.map((t) => ({ ...t, touched: [...t.touched].sort(byKey) }));
+};
+
 export const diff = (reg: Registry, name: string, log: readonly Envelope[], since: number): string => {
   const version = log.length;
   if (since >= version) return `no changes since v${since} (now v${version})`;
-  let m = replay(name, log, since);
   const lines = [`v${since}..v${version} · ${version - since} ops`];
-  let tx: string | undefined;
-  for (const e of log) {
-    if (e.seq <= since) continue;
-    if (e.txId !== tx) {
-      tx = e.txId;
-      lines.push(`@v${e.seq} ${e.author} ${hhmm(e.at)}`);
-    }
-    lines.push(opLine(reg, m, e.op));
-    m = applyOp(m, e.op);
-  }
+  for (const tx of history(reg, name, log, since)) lines.push(`@v${tx.from + 1} ${tx.author} ${hhmm(tx.at)}`, ...tx.lines);
   return lines.join("\n");
 };
 

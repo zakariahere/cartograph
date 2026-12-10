@@ -111,6 +111,15 @@ interface Loaded {
   log: Envelope[];
 }
 
+/** A model moved to a new version: through a commit here, or on disk (git pull, hand edit, another process). */
+export interface ModelChange {
+  readonly model: string;
+  readonly version: number;
+  readonly envelopes: readonly Envelope[];
+}
+
+export type ChangeListener = (change: ModelChange) => void;
+
 /**
  * A folder holding models, their op logs and the workspace config.
  * One writer per process: commits are serialized through a promise chain.
@@ -118,6 +127,7 @@ interface Loaded {
 export class Workspace {
   private readonly loaded = new Map<string, Loaded>();
   private queue: Promise<unknown> = Promise.resolve();
+  private readonly listeners = new Set<ChangeListener>();
 
   constructor(
     readonly root: string,
@@ -140,6 +150,16 @@ export class Workspace {
     // A symlinked folder in a cloned repo must not lead writes outside the workspace.
     for (const dir of [config.models, config.opLog]) await assertInsideRoot(abs, join(abs, dir));
     return new Workspace(abs, config, new Registry(enabled), live);
+  }
+
+  /** Absolute folder of the committed snapshots. */
+  get modelsDir(): string {
+    return join(this.root, this.config.models);
+  }
+
+  /** Names of the models loaded in this process. */
+  get loadedNames(): string[] {
+    return [...this.loaded.keys()].sort();
   }
 
   private snapshotPath(name: string): string {
@@ -276,11 +296,69 @@ export class Workspace {
     // Reconciling on load records the drift in the log but leaves the file as the user wrote it.
     if (persistSnapshot) await this.writeSnapshot(model);
     this.loaded.set(name, { model, log: [...cur.log, ...envelopes] });
+    this.emit({ model: name, version: model.version, envelopes });
     return { ok: true, model, envelopes };
   }
 
   private async writeSnapshot(m: Model): Promise<void> {
     await safeWriteFile(this.root, this.snapshotPath(m.name), serializeModel(m));
+  }
+
+  /** Called after every change that reaches the log. Returns the unsubscribe function. */
+  onChange(listener: ChangeListener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private emit(change: ModelChange): void {
+    for (const l of this.listeners) {
+      try {
+        l(change);
+      } catch (e) {
+        process.stderr.write(`[cartograph] change listener failed: ${e instanceof Error ? e.message : String(e)}\n`);
+      }
+    }
+  }
+
+  /**
+   * Re-reads a loaded model from disk, after its snapshot changed outside this process.
+   * If another Cartograph process wrote it, its log already explains the snapshot: adopt both.
+   * Otherwise (git pull, hand edit) the difference is recorded as ops by "external".
+   * Throws ParseError when the file on disk does not parse; the loaded model is kept.
+   */
+  refresh(name: string): Promise<ModelChange | undefined> {
+    const run = this.queue.then(() => this.refreshNow(name));
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async refreshNow(name: string): Promise<ModelChange | undefined> {
+    const cur = this.loaded.get(name);
+    if (!cur) return undefined;
+    const snapPath = this.snapshotPath(name);
+    if (!existsSync(snapPath)) return undefined;
+    const snapshot = parseModel(await readFile(snapPath, "utf8"));
+    if (snapshot.name !== name || diffModels(cur.model, snapshot).length === 0) return undefined;
+
+    const lp = this.logPath(name);
+    if (existsSync(lp)) {
+      try {
+        const log = parseLog(await readFile(lp, "utf8"));
+        const fromLog = replay(name, log);
+        const extendsOurs = log.length > cur.log.length && cur.log.every((e, i) => log[i]?.opId === e.opId);
+        if (extendsOurs && diffModels(fromLog, snapshot).length === 0) {
+          this.loaded.set(name, { model: fromLog, log });
+          const change = { model: name, version: fromLog.version, envelopes: log.slice(cur.log.length) };
+          this.emit(change);
+          return change;
+        }
+      } catch (e) {
+        if (!(e instanceof ParseError) && !(e instanceof OpError)) throw e;
+      }
+    }
+    const r = await this.commitNow(name, diffModels(cur.model, snapshot), "external", undefined, false, false);
+    if (!r.ok) throw new OpError(`cannot reconcile ${name}: ${r.errors.join("; ")}`);
+    return { model: name, version: r.model.version, envelopes: r.envelopes };
   }
 
   /** Hook for Claude pointing at elements while it explains. Live-only, never saved. */
