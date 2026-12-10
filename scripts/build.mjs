@@ -47,10 +47,10 @@ const page = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cartograph</title>
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="1" y="1" width="30" height="30" rx="7" fill="#0b1018"/><path d="M9 10H23L9 22H23" fill="none" stroke="#315cfd" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg>',
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10 -60 220 220"><rect x="-10" y="-60" width="220" height="220" rx="40" fill="#0b1018"/><path d="M0 0h112L98 18H13Z M123 0h45c30 0 38 32 17 45 26 14 16 55-17 55H44l16-20h104c17 0 17-23 0-23H80l16-20h66c14 0 14-19 0-19h-53Z" fill="#f5f7fb"/><path d="M68 24h25L34 100H9Z" fill="#0875ff"/></svg>',
 )}">
 <link rel="stylesheet" href="/app.css">
-<script>document.documentElement.dataset.theme = localStorage.getItem("cartograph.theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")</script>
+<script>document.documentElement.dataset.brandTheme = localStorage.getItem("cartograph.theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")</script>
 </head>
 <body>
 <div id="root"></div>

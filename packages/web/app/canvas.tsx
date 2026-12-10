@@ -46,31 +46,28 @@ const summary = (el: ElementView): string =>
     .slice(0, 3)
     .join("  ");
 
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
 const ElementBox = memo(({ data }: NodeProps<ElementNode>) => {
   const { el, kind, findings } = data;
   const sev = worst(findings);
-  const counts = (s: Severity) => findings.filter((f) => f.severity === s).length;
   const style = {
-    "--k-stroke": kind?.stroke ?? "var(--ink)",
-    "--k-fill": kind?.fill ?? "var(--paper-3)",
+    "--k-stroke": kind?.stroke ?? "var(--border-strong)",
+    "--k-fill": kind?.fill ?? "var(--surface-raised)",
   } as CSSProperties;
+  const tally = findings.length === 1 ? findings[0]!.message : `${findings.length} findings: ${findings.map((f) => f.message).join("; ")}`;
   return (
-    <div className={`box shape-${kind?.shape ?? "rectangle"}${sev ? ` has-${sev}` : ""}`} style={style} title={el.id}>
+    <div className={`box shape-${kind?.shape ?? "rectangle"}${sev ? ` has-${sev}` : ""}`} style={style}>
       <Handle type="target" position={Position.Left} isConnectable={false} />
-      <div className="box__kind">{kind?.label ?? el.kind}</div>
+      <div className="box__kind">{sentence(kind?.label ?? el.kind)}</div>
       <div className="box__name">{el.name}</div>
       <div className="box__props">{summary(el) || el.id}</div>
       {sev && (
-        <div className={`box__badge sev-${sev}`} title={findings.map((f) => f.message).join("\n")}>
-          {(["error", "warn", "info"] as const)
-            .filter((s) => counts(s) > 0)
-            .map((s) => (
-              <span key={s} className={`sev-${s}`}>
-                {s === "error" ? "!" : s === "warn" ? "▲" : "i"}
-                {counts(s) > 1 ? counts(s) : ""}
-              </span>
-            ))}
-        </div>
+        <span className={`box__flag sev-${sev}`} title={tally}>
+          <span className="bk-badge__dot" />
+          {findings.length}
+          <span className="bk-sr-only">{findings.length === 1 ? " finding" : " findings"}</span>
+        </span>
       )}
       <Handle type="source" position={Position.Right} isConnectable={false} />
     </div>
@@ -81,8 +78,9 @@ const GroupBox = memo(({ data }: NodeProps<GroupNode>) => (
   <div className={`grp depth-${Math.min(data.depth, 2)}`}>
     <div className="grp__head">
       <span className="grp__name">{data.name}</span>
-      <span className="grp__id">{data.id}</span>
-      <span className="grp__count">{data.count}</span>
+      <span className="grp__meta">
+        {data.count} {data.count === 1 ? "element" : "elements"}
+      </span>
     </div>
   </div>
 ));
@@ -106,12 +104,17 @@ const roundedPath = (pts: readonly Point[], r = 10): string => {
   return `${d} L ${last.x} ${last.y}`;
 };
 
+/**
+ * An edge is a signal route: a hairline at rest, electric when it is part of what you look at,
+ * and an ice pulse travels it in the direction of the data when it changes or someone points at it.
+ */
 const FlowEdgeView = memo(({ id, data, markerEnd, selected }: EdgeProps<FlowEdge>) => {
   if (!data) return null;
   const path = roundedPath(data.points);
   return (
     <>
       <path id={id} className={`flow-edge${data.dashed ? " dashed" : ""}${selected ? " selected" : ""}`} d={path} markerEnd={markerEnd} fill="none" />
+      <path d={path} className="flow-edge__pulse" pathLength={1} fill="none" />
       <path d={path} className="flow-edge__hit" fill="none" />
       {data.labelAt && (
         <EdgeLabelRenderer>
@@ -219,7 +222,7 @@ export const Canvas = ({ model, layout, selection, onSelect, onScope, flashing, 
           target: e.target,
           data: { points: e.points, label: e.label, ...(e.labelAt ? { labelAt: e.labelAt } : {}), dashed: e.dashed, ghost: e.ghost },
           selected: selection?.type === "edge" && selection.id === e.edge.id,
-          markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
+          markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
           className: [e.ghost ? "ghost" : "", dim ? "dim" : "", lit ? "lit" : "", flashing.has(e.edge.id) ? "flash" : "", pointed.has(e.edge.id) ? "pointed" : ""].join(" "),
           zIndex: 5,
         };

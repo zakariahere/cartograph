@@ -4,6 +4,7 @@ import type { ActivityEntry, ElementView, ModelView, Presence, WorkspaceInfo } f
 import { api, useLive } from "./api.ts";
 import { Canvas, type Selection } from "./canvas.tsx";
 import { type Direction, type Layout, layoutFor } from "./layout.ts";
+import { SignalPaths, ZBMonogram } from "./brand/identity.tsx";
 import { Inspector, Overview, Sidebar } from "./panels.tsx";
 
 type Theme = "light" | "dark";
@@ -50,7 +51,7 @@ export const App = () => {
   const fit = useCallback((ids: readonly string[] = []) => setFitRequest((f) => ({ n: f.n + 1, ids })), []);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.brandTheme = theme;
   }, [theme]);
 
   useEffect(() => {
@@ -218,87 +219,97 @@ export const App = () => {
 
   return (
     <div className="app">
-      <header className="topbar">
-        <a className="brand" href="/" aria-label="Cartograph">
-          <Mark />
-          <span className="brand__word">Cartograph</span>
+      <header className="masthead cg-masthead">
+        <a className="masthead__brand" href="/" aria-label="Cartograph home">
+          <span className="masthead__mark">
+            <ZBMonogram size={44} />
+          </span>
+          <span className="masthead__id">
+            Cartograph
+            <b className="cg-crumbs">
+              {ws && ws.models.length > 1 ? (
+                <select
+                  className="cg-model-pick"
+                  value={name}
+                  aria-label="Model"
+                  onClick={(e) => e.preventDefault()}
+                  onChange={(e) => (setName(e.target.value), setScope(undefined), setSelection(null))}
+                >
+                  {ws.models.map((m) => (
+                    <option key={m}>{m}</option>
+                  ))}
+                </select>
+              ) : (
+                <span>{name ?? (ws ? "No model yet" : "…")}</span>
+              )}
+              {model && <span className="cg-ver">v{model.version}</span>}
+            </b>
+          </span>
         </a>
-        <div className="crumbs">
-          {ws && ws.models.length > 1 ? (
-            <select className="model-pick" value={name} onChange={(e) => (setName(e.target.value), setScope(undefined), setSelection(null))}>
-              {ws.models.map((m) => (
-                <option key={m}>{m}</option>
-              ))}
-            </select>
-          ) : (
-            <span className="crumbs__model">{name ?? "…"}</span>
-          )}
-          {model && <span className="ver mono">v{model.version}</span>}
-          {scopeName && (
-            <>
-              <span className="crumbs__sep">/</span>
-              <span className="crumbs__scope">
-                {scopeName}
-                <button className="icon-btn" onClick={() => setScope(undefined)} aria-label="Show the whole model">
-                  ×
-                </button>
-              </span>
-            </>
-          )}
-        </div>
-        <div className="search">
+        <div className="cg-search">
           <input
             ref={searchRef}
+            className="bk-field__control"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && matches[0] && goTo(matches[0])}
-            placeholder="Find an element   /"
+            placeholder="Find an element"
             aria-label="Find an element"
           />
+          <kbd>/</kbd>
           {matches.length > 0 && (
-            <ul className="search__results">
+            <ul className="cg-search__results" data-brand-theme={theme}>
               {matches.map((m) => (
                 <li key={m.id}>
                   <button onClick={() => goTo(m)}>
-                    <span className="swatch" style={{ background: model?.kinds[m.kind]?.stroke }} />
+                    <span className="cg-swatch" style={{ background: model?.kinds[m.kind]?.stroke }} />
                     <span>{m.name}</span>
-                    <span className="mono muted small">{model?.kinds[m.kind]?.label}</span>
+                    <span className="cg-search__kind">{model?.kinds[m.kind]?.label}</span>
                   </button>
                 </li>
               ))}
             </ul>
           )}
         </div>
-        <div className="status">
-          <button className="count sev-error" onClick={() => (setSelection(null), setTab("findings"))} title="Errors">
-            <span className="dot sev-error" />
-            {counts.error}
-          </button>
-          <button className="count sev-warn" onClick={() => (setSelection(null), setTab("findings"))} title="Warnings">
-            <span className="dot sev-warn" />
-            {counts.warn}
-          </button>
-          <span className={`live live-${connection}`} title={connection === "live" ? "Updates as the model changes" : "Reconnecting to Cartograph"}>
-            <span className="live__dot" />
-            {connection === "live" ? "live" : connection === "connecting" ? "connecting" : "offline"}
+        <div className="masthead__right">
+          {counts.error > 0 && (
+            <button className="bk-badge bk-badge--danger" onClick={() => (setSelection(null), setTab("findings"))}>
+              <span className="bk-badge__dot" />
+              {counts.error} {counts.error === 1 ? "error" : "errors"}
+            </button>
+          )}
+          {counts.warn > 0 && (
+            <button className="bk-badge bk-badge--warning" onClick={() => (setSelection(null), setTab("findings"))}>
+              <span className="bk-badge__dot" />
+              {counts.warn} {counts.warn === 1 ? "warning" : "warnings"}
+            </button>
+          )}
+          <span className={`cg-live cg-live--${connection}`} title={connection === "live" ? "This page follows the model as it changes" : "Reconnecting to Cartograph"}>
+            <span className="live-dot" aria-hidden="true" />
+            {connection === "live" ? "Live" : connection === "connecting" ? "Connecting" : "Offline"}
           </span>
-          <button className="icon-btn" onClick={() => {
+          <button
+            className="cg-icon-btn"
+            onClick={() => {
               const next = theme === "dark" ? "light" : "dark";
               localStorage.setItem("cartograph.theme", next);
               setTheme(next);
-            }} aria-label="Switch theme" title="Switch theme">
-            {theme === "dark" ? "☀" : "☾"}
+            }}
+            aria-label={theme === "dark" ? "Use the light theme" : "Use the dark theme"}
+            title={theme === "dark" ? "Light theme" : "Dark theme"}
+          >
+            {theme === "dark" ? <SunIcon /> : <MoonIcon />}
           </button>
         </div>
       </header>
 
       {connection !== "live" && wasLive && model && (
-        <div className="banner banner-quiet">Lost the connection to Cartograph. Showing v{model.version}; this page picks up again as soon as it is back.</div>
+        <p className="bk-callout bk-callout--mute cg-banner">Cartograph stopped answering. You are looking at v{model.version}; the page catches up as soon as it is back.</p>
       )}
-      {problem && <div className="banner banner-error">{problem}. Showing the last version that parsed.</div>}
-      {error && connection === "live" && <div className="banner banner-error">{error}</div>}
+      {problem && <p className="bk-callout bk-callout--danger cg-banner">{problem}. You are looking at the last version that parsed.</p>}
+      {error && connection === "live" && <p className="bk-callout bk-callout--danger cg-banner">{error}</p>}
 
-      <main className="body">
+      <main className={`body${model ? "" : " body--bare"}`}>
         {model ? (
           <Sidebar model={model} scope={scope} onScope={(g) => (setScope(g), g && setSelection(null))} onSelect={select} selection={selection} />
         ) : (
@@ -321,46 +332,59 @@ export const App = () => {
             </ReactFlowProvider>
           )}
           {model && model.elements.length === 0 && (
-            <div className="empty-stage">
-              <h2>Nothing modelled yet</h2>
-              <p>
-                Ask Claude to model your design, for example: <em>“model our order flow on Kafka”</em>. It shows up here as it is written.
-              </p>
+            <div className="cg-island" data-brand-theme="dark">
+              <SignalPaths pulse="loop" />
+              <div className="cg-island__text">
+                <h2>Nothing modelled yet</h2>
+                <p>Ask Claude to model your design, for example “model our order flow on Kafka”. Each element appears here the moment it is written.</p>
+              </div>
             </div>
           )}
           {ws && ws.models.length === 0 && (
-            <div className="empty-stage">
-              <h2>No model in this workspace</h2>
-              <p>
-                Models live in <code>{ws.root}</code>. Ask Claude to create one.
-              </p>
+            <div className="cg-island" data-brand-theme="dark">
+              <SignalPaths pulse="loop" />
+              <div className="cg-island__text">
+                <h2>No model in this workspace</h2>
+                <p>
+                  Ask Claude to create one. It will be saved in <code className="bk-code">{ws.root}</code>.
+                </p>
+              </div>
+            </div>
+          )}
+          {!model && !ws && !error && (
+            <div className="cg-island" data-brand-theme="dark">
+              <SignalPaths pulse="loop" />
             </div>
           )}
           {pointer && (
-            <div className="pointer-banner">
-              <span className="who">{pointer.by}</span> is pointing at{" "}
-              {pointer.ids.map((id) => model?.elements.find((e) => e.id === id)?.name ?? id).join(", ")}
+            <div className="cg-pointer" role="status">
+              <span className="live-dot live-dot--ice" aria-hidden="true" />
+              <b>{pointer.by}</b> is pointing at {pointer.ids.map((id) => model?.elements.find((e) => e.id === id)?.name ?? id).join(", ")}
             </div>
           )}
           {lay && (
-            <div className="dir-switch" role="radiogroup" aria-label="Layout direction">
+            <div className="bk-seg cg-dir" role="group" aria-label="Layout direction">
               {(["auto", "RIGHT", "DOWN"] as const).map((d) => (
                 <button
                   key={d}
-                  role="radio"
-                  aria-checked={dir === d}
-                  className={dir === d ? "is-active" : ""}
+                  className="bk-seg__btn"
+                  aria-pressed={dir === d}
                   onClick={() => chooseDir(d)}
-                  title={d === "auto" ? `Auto (now ${lay.direction === "RIGHT" ? "left to right" : "top to bottom"})` : d === "RIGHT" ? "Left to right" : "Top to bottom"}
+                  title={d === "auto" ? `Picks the direction that fits your screen (now ${lay.direction === "RIGHT" ? "left to right" : "top to bottom"})` : d === "RIGHT" ? "Left to right" : "Top to bottom"}
                 >
-                  {d === "auto" ? "Auto" : d === "RIGHT" ? "→" : "↓"}
+                  {d === "auto" ? "Fit" : d === "RIGHT" ? "Across" : "Down"}
                 </button>
               ))}
             </div>
           )}
           {scopeName && (
-            <div className="scope-hint">
-              Showing <strong>{scopeName}</strong> and its direct neighbours (faded).
+            <div className="cg-scope">
+              <span>
+                <b>{scopeName}</b> and what it touches
+              </span>
+              <button className="text-link" onClick={() => setScope(undefined)}>
+                Show the whole model
+              </button>
             </div>
           )}
         </section>
@@ -376,12 +400,15 @@ export const App = () => {
   );
 };
 
-/** A Z drawn as one path through five stops: the zakaria.lu mark, reduced. */
-const Mark = () => (
-  <svg className="mark" viewBox="0 0 32 32" aria-hidden="true">
-    <rect x="1" y="1" width="30" height="30" rx="7" className="mark__bg" />
-    <path d="M9 10 H23 L9 22 H23" className="mark__z" />
-    <circle cx="9" cy="10" r="2" className="mark__stop" />
-    <circle cx="23" cy="22" r="2" className="mark__stop" />
+const SunIcon = () => (
+  <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+    <circle cx="10" cy="10" r="3.5" />
+    <path d="M10 1.5v2M10 16.5v2M1.5 10h2M16.5 10h2M4 4l1.4 1.4M14.6 14.6 16 16M4 16l1.4-1.4M14.6 5.4 16 4" />
+  </svg>
+);
+
+const MoonIcon = () => (
+  <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+    <path d="M16.5 12.5A7 7 0 0 1 7.5 3.5a7 7 0 1 0 9 9Z" />
   </svg>
 );

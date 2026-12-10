@@ -1,3 +1,4 @@
+import type React from "react";
 import { type ReactNode, useMemo, useState } from "react";
 import type { ActivityEntry, EdgeView, ElementView, FindingView, ModelView, PropView, Severity } from "../src/protocol.ts";
 import type { Selection } from "./canvas.tsx";
@@ -79,7 +80,7 @@ export const Sidebar = ({ model, scope, onScope, onSelect, selection }: SidebarP
   return (
     <aside className="sidebar">
       <section>
-        <h3 className="eyebrow">Groups</h3>
+        <h3 className="cg-h">Groups</h3>
         <ul className="tree">
           <li>
             <div className={`tree__row${!scope ? " is-active" : ""}`} style={{ paddingLeft: 10 }}>
@@ -95,7 +96,7 @@ export const Sidebar = ({ model, scope, onScope, onSelect, selection }: SidebarP
         </ul>
       </section>
       <section>
-        <h3 className="eyebrow">Kinds</h3>
+        <h3 className="cg-h">Kinds</h3>
         <ul className="legend">
           {kinds.map(([kind, n]) => {
             const k = model.kinds[kind];
@@ -112,7 +113,7 @@ export const Sidebar = ({ model, scope, onScope, onSelect, selection }: SidebarP
       <section className="sidebar__foot">
         {model.addons.map((a) => (
           <p key={a.id} title={a.doc}>
-            <span className="mono">{a.id}</span> add-on
+            Rules and kinds from the <b>{a.id}</b> add-on
           </p>
         ))}
       </section>
@@ -122,21 +123,26 @@ export const Sidebar = ({ model, scope, onScope, onSelect, selection }: SidebarP
 
 // ---------------------------------------------------------------- shared bits
 
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+const CALLOUT: Record<Severity, string> = { error: "bk-callout--danger", warn: "bk-callout--warning", info: "" };
+const BADGE: Record<Severity, string> = { error: "bk-badge--danger", warn: "bk-badge--warning", info: "bk-badge--accent" };
+
 const Finding = ({ f, model, onSelect }: { f: FindingView; model: ModelView; onSelect: (s: Selection) => void }) => (
-  <article className={`finding sev-${f.severity}`}>
+  <article className={`bk-callout ${CALLOUT[f.severity]} finding`}>
     <header>
-      <span className={`pill sev-${f.severity}`}>{SEV_LABEL[f.severity]}</span>
-      <span className="mono muted">{f.rule}</span>
+      <span className={`bk-badge ${BADGE[f.severity]}`}>{SEV_LABEL[f.severity]}</span>
+      <code className="finding__rule">{f.rule}</code>
     </header>
-    <p>{f.message}</p>
+    <p className="finding__msg">{f.message}</p>
     {f.fix && (
       <p className="finding__fix">
-        <span className="eyebrow">Fix</span> {f.fix}
+        <span>Fix:</span> <code>{f.fix}</code>
       </p>
     )}
     <div className="chips">
       {f.subjects.map((s) => (
-        <button key={s} className="chip" onClick={() => onSelect(model.edges.some((e) => e.id === s) ? { type: "edge", id: s } : { type: "element", id: s })}>
+        <button key={s} className="bk-tag chip" onClick={() => onSelect(model.edges.some((e) => e.id === s) ? { type: "edge", id: s } : { type: "element", id: s })}>
           {model.elements.find((e) => e.id === s)?.name ?? s}
         </button>
       ))}
@@ -155,7 +161,7 @@ const Props = ({ props }: { props: readonly PropView[] }) =>
             <th title={p.short ? `short: ${p.short}` : undefined}>{p.key}</th>
             <td>
               {String(p.value)}
-              {p.defaulted && <span className="tag">default</span>}
+              {p.defaulted && <span className="cg-default">default</span>}
             </td>
           </tr>
         ))}
@@ -197,35 +203,35 @@ export const Inspector = ({ model, selection, onSelect, onScope, onClose }: Insp
     return (
       <div className="insp">
         {head(
-          <span className="kind-chip" style={{ borderColor: kind?.stroke, background: kind?.fill }}>
-            {kind?.label ?? el.kind}
+          <span className="kind-chip" style={{ "--k-stroke": kind?.stroke, "--k-fill": kind?.fill } as React.CSSProperties}>
+            {sentence(kind?.label ?? el.kind)}
           </span>,
           el.name,
           el.id,
         )}
         {kind?.doc && <p className="insp__doc">{kind.doc}</p>}
         {group && (
-          <p className="small">
-            in{" "}
-            <button className="link" onClick={() => onScope(group.id)}>
+          <p className="insp__where">
+            Part of{" "}
+            <button className="text-link" onClick={() => onScope(group.id)}>
               {group.name}
             </button>
           </p>
         )}
         {fs.length > 0 && (
           <section>
-            <h3 className="eyebrow">Findings · {fs.length}</h3>
+            <h3 className="cg-h">Findings <span className="cg-h__n">{fs.length}</span></h3>
             {fs.map((f, i) => (
               <Finding key={i} f={f} model={model} onSelect={onSelect} />
             ))}
           </section>
         )}
         <section>
-          <h3 className="eyebrow">Properties</h3>
+          <h3 className="cg-h">Properties</h3>
           <Props props={el.props} />
         </section>
         <section>
-          <h3 className="eyebrow">Connections · {edges.length}</h3>
+          <h3 className="cg-h">Connections <span className="cg-h__n">{edges.length}</span></h3>
           {edges.length === 0 && <p className="muted small">Not connected to anything.</p>}
           <ul className="conns">
             {edges.map((e) => (
@@ -244,23 +250,23 @@ export const Inspector = ({ model, selection, onSelect, onScope, onClose }: Insp
     const k = model.edgeKinds[e.kind];
     return (
       <div className="insp">
-        {head(<span className="kind-chip edge">{k?.label ?? e.kind}</span>, `${nameOf(e.from)} → ${nameOf(e.to)}`, e.id)}
+        {head(<span className="kind-chip edge">{sentence(k?.label ?? e.kind)}</span>, `${nameOf(e.from)} → ${nameOf(e.to)}`, e.id)}
         {k?.doc && <p className="insp__doc">{k.doc}</p>}
         <p className="small">
-          <button className="link" onClick={() => onSelect({ type: "element", id: e.from })}>
+          <button className="text-link" onClick={() => onSelect({ type: "element", id: e.from })}>
             {nameOf(e.from)}
           </button>{" "}
           {k?.label ?? e.kind}{" "}
-          <button className="link" onClick={() => onSelect({ type: "element", id: e.to })}>
+          <button className="text-link" onClick={() => onSelect({ type: "element", id: e.to })}>
             {nameOf(e.to)}
           </button>
-          {k?.reverse && <span className="muted"> · data flows the other way</span>}
+          {k?.reverse && <span className="muted"> (the data flows the other way)</span>}
         </p>
         {findingsOn(e.id).map((f, i) => (
           <Finding key={i} f={f} model={model} onSelect={onSelect} />
         ))}
         <section>
-          <h3 className="eyebrow">Properties</h3>
+          <h3 className="cg-h">Properties</h3>
           <Props props={e.props} />
         </section>
         <ReadOnlyNote />
@@ -275,22 +281,22 @@ export const Inspector = ({ model, selection, onSelect, onScope, onClose }: Insp
   const fs = model.findings.filter((f) => f.subjects.some((s) => ids.has(s)));
   return (
     <div className="insp">
-      {head(<span className="kind-chip">group</span>, g.name, g.id)}
+      {head(<span className="kind-chip">Group</span>, g.name, g.id)}
       <p>
-        <button className="btn" onClick={() => onScope(g.id)}>
-          Focus on {g.name}
+        <button className="btn btn--primary btn--sm" onClick={() => onScope(g.id)}>
+          Show {g.name} on its own
         </button>
       </p>
       {fs.length > 0 && (
         <section>
-          <h3 className="eyebrow">Findings · {fs.length}</h3>
+          <h3 className="cg-h">Findings <span className="cg-h__n">{fs.length}</span></h3>
           {fs.map((f, i) => (
             <Finding key={i} f={f} model={model} onSelect={onSelect} />
           ))}
         </section>
       )}
       <section>
-        <h3 className="eyebrow">Elements · {members.length}</h3>
+        <h3 className="cg-h">Elements <span className="cg-h__n">{members.length}</span></h3>
         <ul className="conns">
           {members.map((e) => (
             <li key={e.id}>
@@ -336,8 +342,8 @@ const Connection = ({ e, at, model, nameOf, onSelect }: { e: EdgeView; at: strin
 const Gone = ({ onClose }: { onClose: () => void }) => (
   <div className="insp">
     <p className="muted">This is no longer in the model.</p>
-    <button className="btn" onClick={onClose}>
-      Back to overview
+    <button className="btn btn--ghost btn--sm" onClick={onClose}>
+      Back to findings
     </button>
   </div>
 );
@@ -374,26 +380,26 @@ export const Overview = ({ model, activity, tab, onTab, onSelect, onFlash, now }
       </div>
       {tab === "findings" ? (
         <div className="overview__body">
-          <p className="small muted">
-            {count("error")} errors · {count("warn")} warnings · {count("info")} info, from the rules of{" "}
-            {model.addons.map((a) => a.id).join(", ") || "no add-on"}.
+          <p className="overview__lede">
+            {model.findings.length === 0
+              ? "The rules have nothing to say about this model."
+              : `${count("error")} ${count("error") === 1 ? "error" : "errors"} and ${count("warn")} ${count("warn") === 1 ? "warning" : "warnings"} from the ${model.addons.map((a) => a.id).join(" and ")} rules. Click a name to find it on the map.`}
           </p>
-          {model.findings.length === 0 && <p className="empty">Clean. No rule has anything to say.</p>}
           {model.findings.map((f, i) => (
             <Finding key={i} f={f} model={model} onSelect={onSelect} />
           ))}
         </div>
       ) : (
         <div className="overview__body">
-          <p className="small muted">Every change is an op in the log, with who and when. Click one to see what it touched.</p>
+          <p className="overview__lede">Every change is recorded with who made it and when. Click one to light up what it touched.</p>
           <ol className="activity">
             {activity.map((a) => (
               <li key={a.version}>
                 <button className="activity__item" onClick={() => onFlash(a.touched)}>
                   <header>
-                    <span className="mono">v{a.version}</span>
                     <span className={`who who-${a.author}`}>{a.author}</span>
-                    <span className="muted small">{ago(a.at, now)}</span>
+                    <span className="activity__ver">v{a.version}</span>
+                    <time dateTime={a.at}>{ago(a.at, now)}</time>
                   </header>
                   <pre>
                     {a.lines.slice(0, 8).map((l, i) => (
