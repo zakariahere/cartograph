@@ -3,8 +3,13 @@
 // flow to the shop example), streaming each tool call's JSON in small pieces the way the real
 // API does with eager input streaming, whatever you ask.
 //
-//   node scripts/claude-replay.mjs [--port 7467] [--speed 1]
+//   node scripts/claude-replay.mjs [--port 7467] [--speed 1] [--whole]
 //   then start Cartograph with ANTHROPIC_BASE_URL=http://127.0.0.1:7467 ANTHROPIC_API_KEY=replay
+//
+// It also speaks the OpenAI-compatible chat completions API on /v1/chat/completions, as Ollama,
+// LM Studio or llama.cpp would, for the provider plugin: CARTOGRAPH_ASSISTANT_PROVIDER=openai
+// CARTOGRAPH_ASSISTANT_BASE_URL=http://127.0.0.1:7467/v1. Tool arguments stream in fragments, as
+// llama.cpp sends them, or arrive whole in one chunk with --whole, as Ollama sends them.
 //
 // Each request answers with the next turn of the script, counted from the last prompt in it.
 import { createServer } from "node:http";
@@ -13,6 +18,7 @@ const argv = process.argv.slice(2);
 const opt = (n, d) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : d);
 const port = Number(opt("--port", 7467));
 const speed = Number(opt("--speed", 1));
+const whole = argv.includes("--whole");
 
 const topic = (extra) => ({ cluster: "main", partitions: 6, "replication.factor": 3, "min.insync.replicas": 2, ...extra });
 
@@ -93,9 +99,10 @@ const turnIndex = (messages) => {
 };
 
 const server = createServer(async (req, res) => {
+  if (req.method === "POST" && req.url.startsWith("/v1/chat/completions")) return openai(req, res);
   if (req.method !== "POST" || !req.url.startsWith("/v1/messages")) {
     res.writeHead(404, { "content-type": "application/json" });
-    return res.end(JSON.stringify({ type: "error", error: { type: "not_found_error", message: "replay only serves /v1/messages" } }));
+    return res.end(JSON.stringify({ type: "error", error: { type: "not_found_error", message: "replay only serves /v1/messages and /v1/chat/completions" } }));
   }
   let raw = "";
   for await (const c of req) raw += c;
@@ -141,5 +148,45 @@ const server = createServer(async (req, res) => {
   send({ type: "message_stop" });
   res.end();
 });
+
+/** The same session in the OpenAI-compatible wire format: reasoning, content, tool_calls by index. */
+async function openai(req, res) {
+  let raw = "";
+  for await (const c of req) raw += c;
+  const body = JSON.parse(raw);
+  const turn = SCRIPT[Math.min(turnIndex(body.messages), SCRIPT.length - 1)];
+  let aborted = false;
+  res.on("close", () => (aborted = true));
+  res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+  const id = `chatcmpl-replay-${Date.now()}`;
+  const send = (delta, finish = null, extra = {}) =>
+    !aborted && res.write(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", model: body.model, choices: [{ index: 0, delta, finish_reason: finish }], ...extra })}\n\n`);
+  const pieces = (s, n) => s.match(new RegExp(`[\\s\\S]{1,${n}}`, "g")) ?? [];
+  for (const p of pieces(turn.thinking ?? "", 12)) {
+    send({ reasoning_content: p });
+    await sleep(25);
+  }
+  for (const p of pieces(turn.text ?? "", 5)) {
+    send({ content: p });
+    await sleep(18);
+  }
+  for (const [index, call] of (turn.calls ?? []).entries()) {
+    const args = JSON.stringify(call.input);
+    const callId = `call_replay_${++toolSeq}`;
+    if (whole) {
+      await sleep(400);
+      send({ tool_calls: [{ index, id: callId, type: "function", function: { name: call.name, arguments: args } }] });
+      continue;
+    }
+    send({ tool_calls: [{ index, id: callId, type: "function", function: { name: call.name, arguments: "" } }] });
+    for (const p of pieces(args, 4)) {
+      send({ tool_calls: [{ index, function: { arguments: p } }] });
+      await sleep(22);
+    }
+  }
+  send({}, turn.calls?.length ? "tool_calls" : "stop");
+  if (!aborted) res.write(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", model: body.model, choices: [], usage: { prompt_tokens: 14_000, completion_tokens: 240 } })}\n\ndata: [DONE]\n\n`);
+  res.end();
+}
 
 server.listen(port, "127.0.0.1", () => process.stderr.write(`[claude-replay] scripted Claude API on http://127.0.0.1:${port} (not Claude: a recorded session)\n`));

@@ -3,9 +3,9 @@
  * everything that changes per request (who asks, which model is open, the selection) goes in the
  * request itself.
  */
-export const systemPrompt = (instructions: string): string =>
+export const systemPrompt = (instructions: string, name = "Claude"): string =>
   [
-    "You are Claude, working inside Cartograph's live web view: a room where people look at a software design together while you change it.",
+    `You are ${name}, working inside Cartograph's live web view: a room where people look at a software design together while you change it.`,
     "Everyone in the room watches the map as you work. Each element you write appears as a sketch the moment its id and kind leave you, your cursor moves to it, " +
       "and it turns solid when the transaction commits. Arrows draw once both ends are known.",
     "",

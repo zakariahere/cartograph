@@ -261,7 +261,7 @@ export const startWebServer = async (opts: WebOptions): Promise<WebServer> => {
    * link sees Claude work, and cannot start it.
    */
   const claudeFor = (req: IncomingMessage) => {
-    if (!opts.assistant) throw new HttpError(404, "Claude is not available in this view");
+    if (!opts.assistant) throw new HttpError(404, "no assistant in this view");
     return { assistant: opts.assistant, canAsk: isLoopback(req) };
   };
 
@@ -299,7 +299,7 @@ export const startWebServer = async (opts: WebOptions): Promise<WebServer> => {
     if (parts[0] === "claude" && parts.length <= 2) {
       const { assistant, canAsk } = claudeFor(req);
       const { name } = who(req);
-      if (!canAsk) throw new HttpError(403, "only the machine that runs Cartograph can ask Claude here");
+      if (!canAsk) throw new HttpError(403, "only the machine that runs Cartograph can ask the assistant here");
       if (parts.length === 1) {
         const r = assistant.ask(name, parse(Ask, await readJson(req)));
         return "run" in r ? json(res, 202, r) : json(res, r.status, { error: r.error });

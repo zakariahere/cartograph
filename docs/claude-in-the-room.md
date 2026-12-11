@@ -39,6 +39,84 @@ Defaults: the latest Opus, effort `high`, at most 30 model turns per request. Ov
 `low`, `medium`, `high`, `xhigh` or `max`. Lower effort is cheaper and terser; design work is
 where `high` earns its keep.
 
+## Another model in the room
+
+Claude is the default, but the model behind the prompt bar is a plugin. Anything that speaks the
+OpenAI-compatible chat completions API can stand in: Ollama, LM Studio, llama.cpp's `llama-server`,
+vLLM, or a hosted endpoint. Point `cartograph.json` at it:
+
+```json
+{ "assistant": { "provider": "openai", "model": "qwen4:35b-a3b", "baseUrl": "http://127.0.0.1:11434/v1" } }
+```
+
+Leave the `assistant` block out and nothing changes: Claude, configured by `claude` as above.
+
+| Runtime    | `baseUrl`                     | Tool arguments stream                    |
+| ---------- | ----------------------------- | ---------------------------------------- |
+| Ollama     | `http://127.0.0.1:11434/v1`   | whole, one chunk per call: boxes pop in  |
+| LM Studio  | `http://127.0.0.1:1234/v1`    | in fragments: boxes grow as they are written |
+| llama.cpp  | `http://127.0.0.1:8080/v1`    | in fragments (start it with `--jinja`)   |
+
+Everything else stays the same: the same tools and schema checks, the same sketches, Stop, the
+Activity tab. The room shows the model by its own name (Qwen, not Claude), and its ops are written
+under that name.
+
+For one run, the environment overrides the file: `CARTOGRAPH_ASSISTANT_PROVIDER`,
+`CARTOGRAPH_ASSISTANT_MODEL`, `CARTOGRAPH_ASSISTANT_EFFORT`, `CARTOGRAPH_ASSISTANT_BASE_URL`, and
+`CARTOGRAPH_ASSISTANT_API_KEY` for a server that wants a Bearer token.
+
+`npm run demo:local` (after `npm run build`) plays the scripted session through this plugin, with
+arguments streamed in fragments; add `-- --whole` to see Ollama's whole-call behaviour.
+
+### Model profiles
+
+Local models differ in what they can read, how they like to be sampled and how well they call
+tools, so each model id is matched to a profile (`packages/provider-openai/src/profiles.ts`):
+
+| Profile          | Matches                             | Context | Max out | Sampling                 |
+| ---------------- | ----------------------------------- | ------- | ------- | ------------------------ |
+| `qwen4-35b-a3b`  | `qwen4:35b-a3b`, `Qwen/Qwen4-35B-A3B…` | 256K | 32K     | t 0.6, top-p 0.95, top-k 20 |
+| `qwen3.8-27b`    | `qwen3.8:27b`, `qwen/qwen3.8-27b`   | 256K    | 32K     | t 0.6, top-p 0.95, top-k 20 |
+| `qwen`           | any other Qwen                      | 128K    | 16K     | same                     |
+| `generic`        | anything else                       | 32K     | 8K      | t 0.3                    |
+
+Every profile adds a few lines of tool discipline to the system prompt (one JSON object that fits
+the schema, one call per step, never a call written as text). `contextWindow`, `maxTokens`,
+`temperature` and `label` can be overridden in the `assistant` block. `effort` goes out as
+`reasoning_effort`, which thinking models read and others ignore.
+
+Qwen4-35B-A3B is a mixture of experts with about 3B parameters active per token, so on a
+unified-memory machine it answers several times faster than the dense Qwen3.8-27B. The dense one
+is the one to try when long `model_upsert` calls come back malformed.
+
+### Decisions
+
+**The port is cut where the APIs differ, nowhere else.** A provider sends a turn and reports what
+streams back (text, thinking, a call starting, more of its input), keeps its own conversation
+format, and explains its own failures. The loop, the tools, presence, Stop and the event log live
+in the Assistant once. Claude's requests are byte-for-byte what they were.
+
+**Draw from fragments, run from the whole.** OpenAI streams a call's arguments as string pieces
+per call index. They are parsed tolerantly for the sketch only (an unclosed string or array reads
+as what is there so far). The call runs from its complete arguments parsed strictly: arguments
+that do not parse are sent to the schema check as text, fail it, and the model is told why. A
+repaired prefix never runs, because it could commit half a change.
+
+**The repo may only point at this machine.** `cartograph.json` is committed, so someone else
+writes it. Its `baseUrl` must be loopback, and it cannot name a key or an environment variable to
+read one from. A remote endpoint and its key come only from the environment of the person
+running Cartograph. Otherwise cloning a repo and asking a question could send the design, or a
+secret, anywhere.
+
+**Say when the server cut the prompt.** Ollama keeps only the end of a prompt that does not fit
+its context, silently. When the server reports reading less than half the tokens sent, the answer
+ends with a note saying so (for Ollama: `OLLAMA_CONTEXT_LENGTH`). A conversation that no longer
+fits the profile's window stops with "start a new chat" instead of sending it.
+
+**Thinking, wherever it arrives.** Qwen's reasoning comes as `reasoning_content` (llama.cpp, vLLM,
+LM Studio), `reasoning` (Ollama), or between `<think>` tags in the content when the server does not
+split it. All three show as thinking in the dock.
+
 ## Who can ask
 
 Only someone on the host's own machine. With `--lan`, guests see every run live (the sketches, the

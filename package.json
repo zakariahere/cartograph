@@ -19,7 +19,8 @@
     "example": "node scripts/example.mjs",
     "demo": "node scripts/live-demo.mjs",
     "dev": "node scripts/build.mjs --watch",
-    "demo:claude": "node scripts/claude-demo.mjs"
+    "demo:claude": "node scripts/claude-demo.mjs",
+    "demo:local": "node scripts/claude-demo.mjs --openai"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
