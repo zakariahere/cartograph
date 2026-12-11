@@ -1,4 +1,4 @@
-import type { CallResult, Conversation, ConversationSetup, Provider, ToolCall, Turn, TurnSink } from "@cartograph/claude";
+import { type CallResult, type Conversation, type ConversationSetup, type PersonalAssistant, type Provider, type ToolCall, type Turn, type TurnSink, chooseAssistant } from "@cartograph/claude";
 import { type ClaudeEffort, type Workspace, isLoopbackUrl } from "@cartograph/core";
 import type { ClaudeStatus } from "@cartograph/web";
 import { parsePartialJson } from "./partial-json.ts";
@@ -38,36 +38,41 @@ export const profileWith = (model: string | undefined, o: ProfileOverrides = {})
 /** Ollama's address: the runtime most people have. LM Studio is http://127.0.0.1:1234/v1, llama-server http://127.0.0.1:8080/v1. */
 export const DEFAULT_BASE_URL = "http://127.0.0.1:11434/v1";
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,120}$/;
+const SAFE_URL = /^https?:\/\/[^\s@?#]+$/;
 const EFFORTS = new Set<ClaudeEffort>(["low", "medium", "high", "xhigh", "max"]);
 
 /**
- * cartograph.json, then the environment. The file comes from the repo, so it may only name a
- * server on this machine; a remote endpoint and its key come from the environment of the person
- * running Cartograph, never from a file someone else committed.
+ * Defaults, cartograph.json, your own file (~/.cartograph/assistant.json), then the environment.
+ * cartograph.json is committed, so it may only name a server on this machine and never a key.
+ * A server elsewhere, any port, and its key come from your file or your environment.
  */
-export const resolveOpenAISettings = (ws: Workspace, env: NodeJS.ProcessEnv = process.env): OpenAISettings => {
-  const c = ws.config.assistant ?? { provider: "openai" };
-  const model = env.CARTOGRAPH_ASSISTANT_MODEL && MODEL_ID.test(env.CARTOGRAPH_ASSISTANT_MODEL) ? env.CARTOGRAPH_ASSISTANT_MODEL : c.model;
+export const resolveOpenAISettings = (ws: Workspace, env: NodeJS.ProcessEnv = process.env, personal?: PersonalAssistant): OpenAISettings => {
+  const { repo: c, personal: mine } = chooseAssistant(ws, env, personal, "openai");
+  const envModel = env.CARTOGRAPH_ASSISTANT_MODEL && MODEL_ID.test(env.CARTOGRAPH_ASSISTANT_MODEL) ? env.CARTOGRAPH_ASSISTANT_MODEL : undefined;
+  const model = envModel ?? mine.model ?? c.model;
   const envUrl = env.CARTOGRAPH_ASSISTANT_BASE_URL;
-  if (envUrl && !/^https?:\/\/[^\s@?#]+$/.test(envUrl))
-    throw new Error("CARTOGRAPH_ASSISTANT_BASE_URL must be an http(s) URL without credentials, query or fragment in it");
-  const baseUrl = (envUrl ?? (c.baseUrl && isLoopbackUrl(c.baseUrl) ? c.baseUrl : DEFAULT_BASE_URL)).replace(/\/+$/, "");
+  if (envUrl && !SAFE_URL.test(envUrl)) throw new Error("CARTOGRAPH_ASSISTANT_BASE_URL must be an http(s) URL without credentials, query or fragment in it");
+  // a URL you chose, from your file or your environment, may go anywhere and may carry your key
+  const yourUrl = envUrl || mine.baseUrl;
+  const baseUrl = (yourUrl ?? (c.baseUrl && isLoopbackUrl(c.baseUrl) ? c.baseUrl : DEFAULT_BASE_URL)).replace(/\/+$/, "");
+  const apiKey = env.CARTOGRAPH_ASSISTANT_API_KEY || mine.apiKey;
   const envEffort = env.CARTOGRAPH_ASSISTANT_EFFORT as ClaudeEffort | undefined;
+  const pick = <K extends keyof ProfileOverrides>(k: K): ProfileOverrides[K] => mine[k] ?? c[k];
   const overrides: ProfileOverrides = {
-    ...(c.contextWindow ? { contextWindow: c.contextWindow } : {}),
-    ...(c.maxTokens ? { maxTokens: c.maxTokens } : {}),
-    ...(c.temperature !== undefined ? { temperature: c.temperature } : {}),
-    ...(c.label ? { label: c.label } : {}),
+    ...(pick("contextWindow") ? { contextWindow: pick("contextWindow") } : {}),
+    ...(pick("maxTokens") ? { maxTokens: pick("maxTokens") } : {}),
+    ...(pick("temperature") !== undefined ? { temperature: pick("temperature") } : {}),
+    ...(pick("label") ? { label: pick("label") } : {}),
   };
   return {
     baseUrl,
     ...(model ? { model } : {}),
     overrides,
     profile: profileWith(model, overrides),
-    effort: envEffort && EFFORTS.has(envEffort) ? envEffort : (c.effort ?? "high"),
-    maxTurns: c.maxTurns ?? 30,
-    // the key goes only where the same person sent it: to a URL they set, never to one the repo chose
-    ...(env.CARTOGRAPH_ASSISTANT_API_KEY && envUrl ? { apiKey: env.CARTOGRAPH_ASSISTANT_API_KEY } : {}),
+    effort: envEffort && EFFORTS.has(envEffort) ? envEffort : (mine.effort ?? c.effort ?? "high"),
+    maxTurns: mine.maxTurns ?? c.maxTurns ?? 30,
+    // the key goes only where you sent it: to a URL you set, never to one the repo chose
+    ...(apiKey && yourUrl ? { apiKey } : {}),
   };
 };
 
@@ -181,7 +186,7 @@ export class OpenAIProvider implements Provider {
     if (e instanceof OpenAIHttpError) {
       if (e.status === 404)
         return `${baseUrl} has no model "${model}". ${baseUrl.includes(":11434") ? `Pull it first: \`ollama pull ${model}\`.` : "Load it in the server first."} (${e.message})`;
-      if (e.status === 401 || e.status === 403) return `${baseUrl} refused the request (${e.status}). Set CARTOGRAPH_ASSISTANT_API_KEY if it needs a key, then restart Cartograph.`;
+      if (e.status === 401 || e.status === 403) return `${baseUrl} refused the request (${e.status}). Put its key in ~/.cartograph/assistant.json ("apiKey", with "baseUrl") or CARTOGRAPH_ASSISTANT_API_KEY, then restart Cartograph.`;
       if (e.status === 429) return `${baseUrl} is rate limiting (429). Try again in a minute.`;
       if (/tools?\b.*not supported|does not support tools/i.test(e.message)) return `"${model}" cannot call tools on this server, and the room needs tools. Pick a model with tool calling.`;
       return `${baseUrl} answered ${e.status}: ${e.message}`;

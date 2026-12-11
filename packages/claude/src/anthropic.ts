@@ -4,6 +4,7 @@ import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import type { ClaudeEffort, Workspace } from "@cartograph/core";
 import type { ClaudeStatus } from "@cartograph/web";
+import type { PersonalAssistant } from "./personal.ts";
 import type { CallResult, Conversation, ConversationSetup, Provider, Turn, TurnSink } from "./provider.ts";
 
 type MessageParam = Anthropic.Beta.BetaMessageParam;
@@ -23,10 +24,11 @@ export const DEFAULTS: Settings = { model: "claude-opus-5-5", effort: "high", ma
 export const EFFORTS = new Set<ClaudeEffort>(["low", "medium", "high", "xhigh", "max"]);
 const MODEL_ID = /^claude-[a-z0-9.-]{1,60}$/;
 
-/** Defaults, then cartograph.json, then the environment: the person at the machine has the last word. */
-export const resolveSettings = (ws: Workspace, env: NodeJS.ProcessEnv = process.env): Settings => {
+/** Defaults, then cartograph.json, then your own file, then the environment: the person at the machine has the last word. */
+export const resolveSettings = (ws: Workspace, env: NodeJS.ProcessEnv = process.env, personal?: PersonalAssistant): Settings => {
   const c = ws.config.claude ?? {};
   const a = ws.config.assistant?.provider === "anthropic" ? ws.config.assistant : undefined;
+  const mine = personal && (!personal.provider || personal.provider === "anthropic") ? personal : undefined;
   const envModel = env.CARTOGRAPH_CLAUDE_MODEL;
   const envEffort = env.CARTOGRAPH_CLAUDE_EFFORT as ClaudeEffort | undefined;
   return {
@@ -37,6 +39,9 @@ export const resolveSettings = (ws: Workspace, env: NodeJS.ProcessEnv = process.
     ...(a?.model && MODEL_ID.test(a.model) ? { model: a.model } : {}),
     ...(a?.effort ? { effort: a.effort } : {}),
     ...(a?.maxTurns ? { maxTurns: a.maxTurns } : {}),
+    ...(mine?.model && MODEL_ID.test(mine.model) ? { model: mine.model } : {}),
+    ...(mine?.effort ? { effort: mine.effort } : {}),
+    ...(mine?.maxTurns ? { maxTurns: mine.maxTurns } : {}),
     ...(envModel && MODEL_ID.test(envModel) ? { model: envModel } : {}),
     ...(envEffort && EFFORTS.has(envEffort) ? { effort: envEffort } : {}),
   };

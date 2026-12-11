@@ -72,10 +72,27 @@ Everything else stays the same: the same tools and schema checks, the same sketc
 Activity tab. The room shows the model by its own name (Qwen, not Claude), and its ops are written
 under that name.
 
-For one run, the environment overrides the file: `CARTOGRAPH_ASSISTANT_PROVIDER`,
+### Your own settings: server, port, model, key
+
+`cartograph.json` is committed, so it describes the project, not your machine. Your server (any
+URL, any port, local or hosted), your model and your key go in your own file, read by every
+workspace you open:
+
+```json
+// ~/.cartograph/assistant.json   (on Windows: %USERPROFILE%\.cartograph\assistant.json)
+{ "provider": "openai", "baseUrl": "http://127.0.0.1:8085/v1", "model": "qwen4-35b-a3b", "apiKey": "sk-…" }
+```
+
+Every field is optional, and it takes the same tuning fields as the `assistant` block
+(`effort`, `maxTurns`, `contextWindow`, `maxTokens`, `temperature`, `label`). Precedence, lowest
+first: defaults, `cartograph.json`, your file, then the environment. A file that names another
+provider is ignored for this one. `CARTOGRAPH_ASSISTANT_CONFIG` points at another file.
+
+For one run, the environment overrides both files: `CARTOGRAPH_ASSISTANT_PROVIDER`,
 `CARTOGRAPH_ASSISTANT_MODEL`, `CARTOGRAPH_ASSISTANT_EFFORT`, `CARTOGRAPH_ASSISTANT_BASE_URL`, and
-`CARTOGRAPH_ASSISTANT_API_KEY` for a server that wants a Bearer token. The key is only sent to a
-`CARTOGRAPH_ASSISTANT_BASE_URL` set in the same environment, never to the file's URL or the default.
+`CARTOGRAPH_ASSISTANT_API_KEY` for a server that wants a Bearer token. The key, from your file or the environment, is
+only sent to a URL that also came from your file or the environment, never to the repo's URL or
+the default.
 
 With llama.cpp's `llama-server` already running a model:
 
@@ -142,8 +159,9 @@ repaired prefix never runs, because it could commit half a change.
 
 **The repo may only point at this machine.** `cartograph.json` is committed, so someone else
 writes it. Its `baseUrl` must be loopback, and it cannot name a key or an environment variable to
-read one from. A remote endpoint and its key come only from the environment of the person
-running Cartograph. Otherwise cloning a repo and asking a question could send the design, or a
+read one from. A remote endpoint and its key come only from the person running Cartograph: their
+own `~/.cartograph/assistant.json` or their environment. A key is never committed by accident
+either, because the file the project shares has no field for one. Otherwise cloning a repo and asking a question could send the design, or a
 secret, anywhere.
 
 **Say when the server cut the prompt.** Ollama keeps only the end of a prompt that does not fit

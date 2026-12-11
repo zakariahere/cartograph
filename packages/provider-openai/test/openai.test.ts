@@ -1,7 +1,7 @@
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { kafka } from "@cartograph/addon-kafka";
-import { Assistant } from "@cartograph/claude";
+import { Assistant, chooseAssistant, readPersonal } from "@cartograph/claude";
 import { type PresenceEvent, Workspace } from "@cartograph/core";
 import { INSTRUCTIONS, commentTools, coreTools } from "@cartograph/mcp";
 import type { ClaudeEvent } from "@cartograph/web";
@@ -281,6 +281,46 @@ describe("settings", () => {
     expect(() => resolveOpenAISettings(w, { CARTOGRAPH_ASSISTANT_BASE_URL: "https://h/v1?token=abc" })).toThrow(/query/);
     expect(e.profile.family).toBe("qwen4-35b-a3b");
     expect(new OpenAIProvider({ settings: e }).credentials()).toBe("env");
+  });
+
+  it("takes server, port, model and key from your own file, over the repo's, under the environment", async () => {
+    const w = await ws({ assistant: { provider: "openai", model: "qwen3.8:27b", baseUrl: "http://127.0.0.1:1234/v1", temperature: 0.5 } });
+    const mine = { baseUrl: "https://llm.example.com:8443/v1", apiKey: "sk-mine", model: "qwen4-35b-a3b", label: "Q" };
+    const s = resolveOpenAISettings(w, {}, mine);
+    expect(s).toMatchObject({ baseUrl: "https://llm.example.com:8443/v1", apiKey: "sk-mine", model: "qwen4-35b-a3b" });
+    // the repo's tuning still applies where your file says nothing
+    expect(s.profile).toMatchObject({ family: "qwen4-35b-a3b", label: "Q", temperature: 0.5 });
+    expect(resolveOpenAISettings(w, { CARTOGRAPH_ASSISTANT_BASE_URL: "http://127.0.0.1:9000/v1", CARTOGRAPH_ASSISTANT_MODEL: "m2" }, mine)).toMatchObject({
+      baseUrl: "http://127.0.0.1:9000/v1",
+      model: "m2",
+      apiKey: "sk-mine",
+    });
+    // a key in your file with no URL of yours goes nowhere: not to the repo's server, not to the default
+    expect(resolveOpenAISettings(w, {}, { apiKey: "sk-mine" }).apiKey).toBeUndefined();
+    // a file about another provider leaves this one alone
+    expect(resolveOpenAISettings(w, {}, { provider: "anthropic", model: "claude-opus-5-5" }).model).toBe("qwen3.8:27b");
+  });
+
+  it("reads ~/.cartograph/assistant.json, picks the provider from it, and never echoes the key in an error", async () => {
+    const dir = tmpRoot();
+    const file = join(dir, "assistant.json");
+    const env = { CARTOGRAPH_ASSISTANT_CONFIG: file };
+    expect(readPersonal(env)).toBeUndefined();
+    writeFileSync(file, JSON.stringify({ provider: "openai", baseUrl: "http://127.0.0.1:8085/v1", apiKey: "sk-secret-123" }));
+    expect(readPersonal(env)).toMatchObject({ provider: "openai", apiKey: "sk-secret-123" });
+    const w = await ws({});
+    expect(chooseAssistant(w, env, readPersonal(env)).provider).toBe("openai");
+    expect(chooseAssistant(w, { ...env, CARTOGRAPH_ASSISTANT_PROVIDER: "anthropic" }, readPersonal(env)).provider).toBe("anthropic");
+    writeFileSync(file, JSON.stringify({ baseUrl: "http://u:p@host/v1?k=1", apiKey: 42, extra: "sk-secret-123" }));
+    const err = (() => {
+      try {
+        readPersonal(env);
+      } catch (e) {
+        return String(e);
+      }
+    })();
+    expect(err).toMatch(/baseUrl/);
+    expect(err).not.toContain("sk-secret-123");
   });
 
   it("will not let a committed file point the agent at another machine", async () => {
