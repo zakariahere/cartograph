@@ -47,10 +47,22 @@ export const resolveSettings = (ws: Workspace, env: NodeJS.ProcessEnv = process.
  * ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN first, then the profile `ant auth login` leaves behind.
  * The key itself never leaves this process: not to the page, not to the log, not to the repo.
  */
-export const credentialSource = (env: NodeJS.ProcessEnv = process.env): ClaudeStatus["credentials"] => {
+export const credentialSource = (env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): ClaudeStatus["credentials"] => {
   if (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN) return "env";
-  if (env.ANTHROPIC_PROFILE || existsSync(join(env.ANTHROPIC_CONFIG_DIR ?? join(homedir(), ".config", "anthropic")))) return "profile";
+  const dir = configDir(env, platform);
+  if (env.ANTHROPIC_PROFILE || (dir && existsSync(join(dir, "credentials")))) return "profile";
   return "none";
+};
+
+/** Where `ant auth login` keeps profiles: the same lookup the SDK does, so the hint matches what it will find. */
+export const configDir = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string | undefined => {
+  if (env.ANTHROPIC_CONFIG_DIR) return env.ANTHROPIC_CONFIG_DIR;
+  if (platform === "win32") {
+    if (env.APPDATA) return join(env.APPDATA, "Anthropic");
+    return env.USERPROFILE ? join(env.USERPROFILE, "AppData", "Roaming", "Anthropic") : undefined;
+  }
+  if (env.XDG_CONFIG_HOME) return join(env.XDG_CONFIG_HOME, "anthropic");
+  return join(env.HOME ?? homedir(), ".config", "anthropic");
 };
 
 export interface AssistantOptions {

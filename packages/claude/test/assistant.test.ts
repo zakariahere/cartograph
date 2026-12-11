@@ -7,7 +7,7 @@ import { INSTRUCTIONS, commentTools, coreTools } from "@cartograph/mcp";
 import type { ClaudeEvent } from "@cartograph/web";
 import { describe, expect, it } from "vitest";
 import { tmpRoot } from "../../core/test/fixtures.ts";
-import { Assistant, credentialSource, resolveSettings, toApiTools } from "../src/index.ts";
+import { Assistant, configDir, credentialSource, resolveSettings, toApiTools } from "../src/index.ts";
 
 const FIXTURE = join(import.meta.dirname, "../../../docs/architecture/shop.cg.jsonl");
 
@@ -236,6 +236,12 @@ describe("settings and credentials", () => {
   it("knows where credentials come from without reading them", () => {
     expect(credentialSource({ ANTHROPIC_API_KEY: "x" })).toBe("env");
     expect(credentialSource({ ANTHROPIC_CONFIG_DIR: join(tmpRoot(), "nope") })).toBe("none");
+    // `ant auth login` on Windows writes under %APPDATA%\Anthropic, not ~/.config.
+    const appData = tmpRoot();
+    mkdirSync(join(appData, "Anthropic", "credentials"), { recursive: true });
+    expect(credentialSource({ APPDATA: appData }, "win32")).toBe("profile");
+    expect(credentialSource({ APPDATA: appData }, "linux")).not.toBe("profile");
+    expect(configDir({ XDG_CONFIG_HOME: "/x" }, "linux")).toBe(join("/x", "anthropic"));
   });
 
   it("hands Claude the MCP tools with their JSON schemas, defaults optional", () => {
