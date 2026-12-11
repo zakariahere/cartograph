@@ -28,6 +28,23 @@ export interface EdgeKindInfo {
   /** Data flows from `to` to `from`: the arrow is drawn the other way. */
   readonly reverse: boolean;
   readonly dashed: boolean;
+  /** Element kinds allowed at each end, as the add-on declares them: what a person may connect. */
+  readonly from: readonly string[];
+  readonly to: readonly string[];
+}
+
+/** One thing a person can add by hand: a kind and the props it starts with. */
+export interface PaletteItem {
+  readonly kind: string;
+  readonly label: string;
+  readonly hint: string;
+  readonly props: Readonly<Record<string, Scalar>>;
+}
+
+/** What one add-on offers to add. */
+export interface PaletteSection {
+  readonly addon: string;
+  readonly items: readonly PaletteItem[];
 }
 
 export interface PropView {
@@ -114,6 +131,8 @@ export interface ModelView {
   readonly kinds: Readonly<Record<string, KindInfo>>;
   readonly edgeKinds: Readonly<Record<string, EdgeKindInfo>>;
   readonly addons: readonly { id: string; doc: string }[];
+  /** What a person can add by hand, per enabled add-on. */
+  readonly palette: readonly PaletteSection[];
 }
 
 export interface ActivityEntry {
@@ -249,5 +268,15 @@ export interface ThreadView extends ReplyView {
   readonly updated: string;
 }
 
-/** Body of POST /api/models/:name/ops: what the page may change. Structure stays with the tools. */
-export type PageOp = { op: "set"; id: string; key: string; value: Scalar | null } | { op: "rename"; id: string; name: string };
+/**
+ * Body of POST /api/models/:name/ops: the same ops Claude's tools write, under the editor's name and
+ * against the version they looked at. A put may create an element or move one to another group,
+ * never change its kind; a link's id is always from>kind>to, as the tools derive it.
+ */
+export type PageOp =
+  | { op: "set"; id: string; key: string; value: Scalar | null }
+  | { op: "rename"; id: string; name: string }
+  | { op: "put"; id: string; kind: string; name: string; props: Readonly<Record<string, Scalar>>; group?: string }
+  | { op: "link"; id: string; kind: string; from: string; to: string; props?: Readonly<Record<string, Scalar>> }
+  | { op: "remove"; id: string }
+  | { op: "group"; id: string; name: string; parent?: string };

@@ -15,10 +15,12 @@ import {
   ViewportPortal,
   useReactFlow,
 } from "@xyflow/react";
+import type React from "react";
 import { type CSSProperties, memo, useEffect, useMemo, useRef, useState } from "react";
 import type { BadgeView, ElementView, FindingView, KindInfo, ModelView, PeerState, Severity } from "../src/protocol.ts";
 import { CommentIcon, CursorLayer, LaserLayer } from "./collab.tsx";
 import { type Layout, NODE_H, NODE_W, type Point, badgesOf } from "./layout.ts";
+import { DRAG_TYPE, type Picked, decodePick } from "./palette.tsx";
 import type { Sketch } from "./sketch.ts";
 
 export type Selection = { type: "element" | "edge" | "group"; id: string } | null;
@@ -35,6 +37,8 @@ type ElementData = {
   marks: readonly Mark[];
   /** Open comment threads pinned here. */
   pins: number;
+  /** Hand editing is on: the right edge is a handle to drag a connection from. */
+  connectable: boolean;
 };
 type GroupData = { name: string; id: string; count: number; depth: number; ghost: boolean; worst?: Severity; marks: readonly Mark[]; pins: number };
 
@@ -105,8 +109,10 @@ const ElementBox = memo(({ data }: NodeProps<ElementNode>) => {
     <>
     <Marks marks={marks} />
     <Pin n={pins} />
+    {/* outside the box: it clips its overflow, and a handle sits half over the edge */}
+    <Handle type="target" position={Position.Left} isConnectable={false} />
+    <Handle type="source" position={Position.Right} isConnectable={data.connectable} title={data.connectable ? "Drag to another box to connect" : undefined} />
     <div className={`box shape-${kind?.shape ?? "rectangle"}${sev ? ` has-${sev}` : ""}${marks.length ? " is-marked" : ""}`} style={style}>
-      <Handle type="target" position={Position.Left} isConnectable={false} />
       <div className="box__kind">{sentence(kind?.label ?? el.kind)}</div>
       <div className="box__name">{el.name}</div>
       <div className="box__props">{summary(el) || el.id}</div>
@@ -118,7 +124,6 @@ const ElementBox = memo(({ data }: NodeProps<ElementNode>) => {
         </span>
       )}
       <Badges badges={badges} className="box__badges" />
-      <Handle type="source" position={Position.Right} isConnectable={false} />
     </div>
     </>
   );
@@ -220,6 +225,17 @@ export interface CanvasProps {
   readonly sketch?: Sketch;
   /** Pixels at the bottom of the stage that something floats over (Claude's conversation): fits stay above them. */
   readonly insetBottom?: number;
+  /** Hand editing: drops from the palette and connections dragged between boxes. Absent = look, do not touch. */
+  readonly editing?: CanvasEditing;
+}
+
+/** Points are in pixels from the canvas's top left corner, where a popover goes. */
+export interface CanvasEditing {
+  /** Something from the palette was dropped, inside `group` (the innermost one under it) or on the open map. */
+  readonly onDrop: (pick: Picked, at: { x: number; y: number }, group?: string) => void;
+  /** The boxes a connection from `from` may end at, to light them up while dragging. */
+  readonly targets: (from: string) => ReadonlySet<string>;
+  readonly onConnect: (from: string, to: string, at: { x: number; y: number }) => void;
 }
 
 export const Canvas = ({
@@ -245,7 +261,10 @@ export const Canvas = ({
   follow,
   sketch,
   insetBottom = 0,
+  editing,
 }: CanvasProps) => {
+  // while a connection is dragged: where from, and which boxes would take it
+  const [connecting, setConnecting] = useState<{ from: string; ok: ReadonlySet<string> }>();
   // names and props type in without a relayout: the boxes read them from the sketch
   const liveEls = useMemo(() => {
     const m = new Map<string, ElementView>();
@@ -324,15 +343,23 @@ export const Canvas = ({
           ghost: p.ghost,
           marks: marks.get(p.el.id) ?? [],
           pins: pins.get(p.el.id) ?? 0,
+          connectable: !!editing,
         },
         draggable: false,
         selected: selection?.type === "element" && selection.id === p.el.id,
-        className: [p.ghost ? "ghost" : "", dim ? "dim" : "", flashing.has(p.el.id) ? "flash" : "", pointed.has(p.el.id) ? "pointed" : "", sketchClass(p.el.id)].join(" "),
+        className: [
+          p.ghost ? "ghost" : "",
+          dim ? "dim" : "",
+          flashing.has(p.el.id) ? "flash" : "",
+          pointed.has(p.el.id) ? "pointed" : "",
+          sketchClass(p.el.id),
+          connecting ? (connecting.from === p.el.id ? "is-source" : connecting.ok.has(p.el.id) ? "can-take" : "cannot-take") : "",
+        ].join(" "),
         zIndex: 10,
       };
     });
     return [...groups, ...els];
-  }, [layout, model, findingsBy, selection, focus, flashing, pointed, marks, pins, liveEls, sketch]);
+  }, [layout, model, findingsBy, selection, focus, flashing, pointed, marks, pins, liveEls, sketch, editing, connecting]);
 
   const edges = useMemo<FlowEdge[]>(
     () =>
@@ -422,16 +449,47 @@ export const Canvas = ({
     onView({ x: Math.round((el.clientWidth / 2 - vp.x) / vp.zoom), y: Math.round((el.clientHeight / 2 - vp.y) / vp.zoom), zoom: Math.round(vp.zoom * 1000) / 1000 });
   };
 
+  const local = (clientX: number, clientY: number) => {
+    const r = wrap.current?.getBoundingClientRect();
+    return { x: clientX - (r?.left ?? 0), y: clientY - (r?.top ?? 0) };
+  };
+
+  /** The innermost group under a point of the map: the box it is on belongs to one, else the deepest frame around it. */
+  const groupAt = (p: Point): string | undefined => {
+    const inside = (b?: { x: number; y: number; w: number; h: number }) => !!b && p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+    const onBox = layout.elements.find((e) => inside(boxes.get(e.el.id)));
+    if (onBox) return onBox.el.group;
+    return [...layout.groups].sort((a, b) => b.depth - a.depth).find((g) => !g.ghost && inside(boxes.get(g.id)))?.id;
+  };
+
+  const dropHandlers = editing
+    ? {
+        onDragOver: (e: React.DragEvent) => {
+          if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+        },
+        onDrop: (e: React.DragEvent) => {
+          const pick = decodePick(e.dataTransfer.getData(DRAG_TYPE));
+          if (!pick) return;
+          e.preventDefault();
+          e.stopPropagation();
+          editing.onDrop(pick, local(e.clientX, e.clientY), groupAt(flow.screenToFlowPosition({ x: e.clientX, y: e.clientY })));
+        },
+      }
+    : {};
+
   return (
     <div
       ref={wrap}
-      className={`cg-flow${laser ? " is-laser" : ""}${sketch && (sketch.drawing.size || sketch.touching.size || sketch.doomed.size) ? " is-sketching" : ""}`}
+      className={`cg-flow${laser ? " is-laser" : ""}${editing ? " is-editable" : ""}${connecting ? " is-connecting" : ""}${sketch && (sketch.drawing.size || sketch.touching.size || sketch.doomed.size) ? " is-sketching" : ""}`}
       onPointerMove={(e) => {
         const p = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
         onPointer(p);
         if (laser) onLaser(p);
       }}
       onPointerLeave={() => onPointer(null)}
+      {...dropHandlers}
     >
     <ReactFlow
       nodes={nodes}
@@ -439,8 +497,31 @@ export const Canvas = ({
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
       nodesDraggable={false}
-      nodesConnectable={false}
+      nodesConnectable={!!editing}
       edgesReconnectable={false}
+      deleteKeyCode={null}
+      // layers are set here, not computed: group frames 0-2, edges 5, boxes 10. React Flow's own mode lifts an edge
+      // above its nodes, and then an edge leaving a box covers the handle you drag a connection from.
+      zIndexMode="manual"
+      connectionLineStyle={{ stroke: "var(--electric)", strokeWidth: 2, strokeDasharray: "6 5" }}
+      onConnectStart={(_, p) => {
+        if (editing && p.nodeId) setConnecting({ from: p.nodeId, ok: editing.targets(p.nodeId) });
+      }}
+      onConnectEnd={(event, state) => {
+        setConnecting(undefined);
+        const from = state.fromNode?.id;
+        if (!editing || !from) return;
+        const pt = "changedTouches" in event ? event.changedTouches[0] : event;
+        if (!pt) return;
+        // a drop anywhere on a box counts, not only on its handle
+        let to = state.toNode?.type === "element" ? state.toNode.id : undefined;
+        to ??= document
+          .elementsFromPoint(pt.clientX, pt.clientY)
+          .map((n) => n.closest(".react-flow__node-element"))
+          .find((n) => n !== null)
+          ?.getAttribute("data-id") ?? undefined;
+        if (to && to !== from) editing.onConnect(from, to, local(pt.clientX, pt.clientY));
+      }}
       elementsSelectable
       minZoom={0.15}
       maxZoom={2.5}

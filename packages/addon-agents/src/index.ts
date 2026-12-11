@@ -1,4 +1,4 @@
-import type { AddOn, RenderHints } from "@cartograph/core";
+import type { AddOn, PaletteEntry, RenderHints } from "@cartograph/core";
 import { K, edgeTypes, elementTypes } from "./kinds.ts";
 import { rules } from "./rules.ts";
 import { tools } from "./tools.ts";
@@ -14,10 +14,10 @@ export { agentsReliability } from "./reliability.ts";
 const render: RenderHints = {
   kinds: {
     [K.agent]: { shape: "rectangle", fill: "#e3ecff", stroke: "#315cfd", label: "agent" },
-    [K.llm]: { shape: "ellipse", fill: "#edf1f8", stroke: "#0b1018", label: "llm" },
+    [K.llm]: { shape: "ellipse", fill: "#edf1f8", stroke: "#0b1018", label: "LLM" },
     [K.tool]: { shape: "rectangle", fill: "#ffffff", stroke: "#5d6b82", label: "tool" },
-    [K.mcp]: { shape: "rectangle", fill: "#fff6e5", stroke: "#d98a00", label: "mcp server" },
-    [K.remote]: { shape: "rectangle", fill: "#fff6e5", stroke: "#d98a00", label: "a2a agent" },
+    [K.mcp]: { shape: "rectangle", fill: "#fff6e5", stroke: "#d98a00", label: "MCP server" },
+    [K.remote]: { shape: "rectangle", fill: "#fff6e5", stroke: "#d98a00", label: "A2A agent" },
     [K.memory]: { shape: "rectangle", fill: "#f1efff", stroke: "#8b5cf6", label: "memory" },
     [K.retriever]: { shape: "rectangle", fill: "#e2f5e9", stroke: "#2f9e5b", label: "retriever" },
     [K.auth]: { shape: "diamond", fill: "#ffffff", stroke: "#4b6080", label: "auth" },
@@ -35,6 +35,24 @@ const render: RenderHints = {
   },
 };
 
+/**
+ * Agents come as the patterns people actually pick, tools by what they can break. A tool that writes
+ * is its own entry so nobody models a payment as a read by accident.
+ */
+const palette: PaletteEntry[] = [
+  { kind: K.agent, label: "ReAct agent", hint: "Think, act, observe in a loop: the default for open-ended tasks.", props: { pattern: "react" } },
+  { kind: K.agent, label: "tool-calling agent", hint: "Native function calling in a loop.", props: { pattern: "tool-calling" } },
+  { kind: K.agent, label: "router", hint: "An LLM picks one branch.", props: { pattern: "router" } },
+  { kind: K.agent, label: "sequential flow", hint: "Fixed steps, no LLM deciding the order.", props: { pattern: "sequential" } },
+  { kind: K.llm, hint: "Set provider and model in the inspector.", props: { provider: "anthropic" } },
+  { kind: K.tool, label: "read tool", hint: "Looks things up, changes nothing.", props: { effect: "read" } },
+  { kind: K.tool, label: "write tool", hint: "Changes state that can be fixed afterwards.", props: { effect: "write" } },
+  { kind: K.tool, label: "irreversible tool", hint: "Money moved, mail sent, data deleted: the rules will ask for approval.", props: { effect: "irreversible" } },
+  { kind: K.auth, props: { type: "oauth2" } },
+  { kind: K.evaluator, props: { method: "trajectory" } },
+  { kind: K.tracer, props: { exporter: "otel" } },
+];
+
 export const agents: AddOn = {
   id: "agents",
   doc:
@@ -46,6 +64,7 @@ export const agents: AddOn = {
   rules,
   tools,
   render,
+  palette,
   importers: [{ id: "agents.nat-yaml", doc: "Later: read a NeMo Agent Toolkit workflow config (functions, function_groups, llms, memory, workflow) into the model." }],
   exporters: [{ id: "agents.nat-yaml", doc: "Later: write a NeMo Agent Toolkit workflow config from the model." }],
 };

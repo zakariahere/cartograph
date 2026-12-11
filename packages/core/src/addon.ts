@@ -17,6 +17,12 @@ export interface AddOn {
   readonly tools?: readonly ToolSpec[];
   readonly render?: RenderHints;
   /**
+   * What a person can add by hand in a view, with starter props. A kind left out still gets an
+   * entry when its schema accepts no props at all; one whose schema needs a value is left out
+   * unless listed, because an element the schema refuses cannot be added.
+   */
+  readonly palette?: readonly PaletteEntry[];
+  /**
    * Props this add-on puts on other add-ons' elements and edges, for a cross-cutting concern.
    * They are stored with the target's own props under "<id>:<key>" and checked against this schema.
    */
@@ -36,6 +42,20 @@ export interface ElementType {
   readonly props: z.ZodObject;
   /** Short keys for the compact line format, e.g. { "replication.factor": "rf" }. */
   readonly short?: Readonly<Record<string, string>>;
+}
+
+/**
+ * One thing to add by hand: a kind, and the props it starts with. Starter props are the add-on's
+ * opinion of a sane first value (three replicas, not one), checked against the kind's schema when
+ * the registry is built, so a palette can never offer an element that would be refused.
+ */
+export interface PaletteEntry {
+  readonly kind: string;
+  /** Shown in the palette. Defaults to the kind's render label. */
+  readonly label?: string;
+  /** One line on when to pick it. Defaults to the kind's doc. */
+  readonly hint?: string;
+  readonly props?: Props;
 }
 
 /**

@@ -27,9 +27,12 @@ findings update, and the Activity tab shows the op lines with who made them. Whe
 - **Browse by group.** Pick a group to see it with its direct neighbours faded in around it.
 - **Inspect.** Click a box for its kind, props (schema defaults marked), connections and findings
   with the fix. Click an arrow for the edge.
-- **Structure through Claude, typos in place.** Rename things and change property values in the
-  inspector: each save is an op under your name, schema-checked like Claude's. New boxes and routes
-  go through Claude or the tools. A `git pull` or a hand edit of the `.cg.jsonl` shows up too, as `external`.
+- **Model by hand, in kinds.** Drag a kind from the Add palette (each add-on offers its own, with sane
+  starter props) onto a group, drag from a box's right edge to another box to connect them (only the
+  edge kinds the add-ons allow are offered), Del to delete, Ctrl+Z / Ctrl+Shift+Z for your own edits.
+  Rename and change values in the inspector. Every change is an op under your name, checked like
+  Claude's, so the rules and the lens re-run as you go. A `git pull` or a hand edit of the `.cg.jsonl`
+  shows up too, as `external`.
 - **Overlays.** With the reliability lens on, every route carries badges for what protects it
   (timeout, retry and backoff, idempotency, lag alarm) and what is missing. The Reliability tab
   grades each flow, worst first; click one to light it up on the map.

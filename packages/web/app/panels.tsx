@@ -235,10 +235,17 @@ const Props = ({ props, id, edit }: { props: readonly (PropView & { full?: strin
 
 // ---------------------------------------------------------------- editing and comments
 
-/** What the page may change: names and prop values, as ops under your name. Structure stays with Claude. */
+/**
+ * What a person changes by hand: the same ops as Claude's tools, under their name, each one a step
+ * they can undo. Every call answers with an error to show, or nothing when it went in.
+ */
 export interface EditApi {
-  /** Saves one value ("name" renames); answers with an error to show, or nothing when it went in. */
+  /** Saves one value ("name" renames). */
   save(id: string, key: string, value: Scalar | null): Promise<string | undefined>;
+  /** Deletes an element with its edges, an edge, or an empty group. */
+  remove(s: NonNullable<Selection>): Promise<string | undefined>;
+  /** Puts an element in another group, or in none. */
+  move(id: string, group: string | undefined): Promise<string | undefined>;
   /** Tells the room which field this tab is editing, or none. */
   focus(id: string, key: string | null): void;
   /** Others editing this field right now. */
@@ -435,14 +442,7 @@ export const Inspector = ({ model, selection, onSelect, onScope, onClose, edit, 
           true,
         )}
         {kind?.doc && <p className="insp__doc">{kind.doc}</p>}
-        {group && (
-          <p className="insp__where">
-            Part of{" "}
-            <button className="text-link" onClick={() => onScope(group.id)}>
-              {group.name}
-            </button>
-          </p>
-        )}
+        <GroupPicker model={model} el={el} edit={edit} onScope={onScope} {...(group ? { group: group.id } : {})} />
         {fs.length > 0 && (
           <section>
             <h3 className="cg-h">Findings <span className="cg-h__n">{fs.length}</span></h3>
@@ -462,6 +462,7 @@ export const Inspector = ({ model, selection, onSelect, onScope, onClose, edit, 
             ))}
           </ul>
         </section>
+        <DeleteButton what={edges.length ? `Delete with its ${edges.length} connection${edges.length === 1 ? "" : "s"}` : "Delete"} onDelete={() => edit.remove(selection)} />
         <ReadOnlyNote />
       </div>
     );
@@ -490,6 +491,7 @@ export const Inspector = ({ model, selection, onSelect, onScope, onClose, edit, 
         ))}
         <PinnedComments id={e.id} model={model} c={comments} />
         <AllProps props={e.props} model={model} id={e.id} edit={edit} />
+        <DeleteButton what="Delete this connection" onDelete={() => edit.remove(selection)} />
         <ReadOnlyNote />
       </div>
     );
@@ -529,8 +531,66 @@ export const Inspector = ({ model, selection, onSelect, onScope, onClose, edit, 
             </li>
           ))}
         </ul>
+        {members.length === 0 && <p className="muted small">Empty. Drop something from Add onto it, or select it and click an item.</p>}
       </section>
+      {members.length === 0 && !model.groups.some((x) => x.parent === g.id) ? (
+        <DeleteButton what="Delete this group" onDelete={() => edit.remove(selection)} />
+      ) : (
+        <p className="muted small">A group goes once it is empty: move or delete what is in it first.</p>
+      )}
     </div>
+  );
+};
+
+/** Which group an element is part of, changed in place. Moving keeps its id, props and connections. */
+const GroupPicker = ({ model, el, group, edit, onScope }: { model: ModelView; el: ElementView; group?: string; edit: EditApi; onScope: (g?: string) => void }) => {
+  const [err, setErr] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const label = (id: string): string => {
+    const g = model.groups.find((x) => x.id === id);
+    return g?.parent ? `${label(g.parent)} › ${g.name}` : (g?.name ?? id);
+  };
+  const options = model.groups.map((g) => ({ id: g.id, label: label(g.id) })).sort((a, b) => a.label.localeCompare(b.label));
+  return (
+    <p className="insp__where">
+      <label htmlFor="cg-group">Part of</label>
+      <select
+        id="cg-group"
+        className="bk-field__control cg-group-pick"
+        value={group ?? ""}
+        disabled={busy}
+        onChange={async (e) => {
+          setBusy(true);
+          setErr(await edit.move(el.id, e.target.value || undefined));
+          setBusy(false);
+        }}
+      >
+        <option value="">No group</option>
+        {options.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      {group && (
+        <button className="text-link" onClick={() => onScope(group)}>
+          Show on its own
+        </button>
+      )}
+      {err && <span className="cg-editable__err">{err}</span>}
+    </p>
+  );
+};
+
+const DeleteButton = ({ what, onDelete }: { what: string; onDelete: () => Promise<string | undefined> }) => {
+  const [err, setErr] = useState<string>();
+  return (
+    <section className="insp__danger">
+      <button className="btn btn--ghost btn--sm cg-delete" onClick={async () => setErr(await onDelete())} title="Del. Ctrl+Z brings it back.">
+        {what}
+      </button>
+      {err && <span className="cg-editable__err">{err}</span>}
+    </section>
   );
 };
 
@@ -572,8 +632,8 @@ const Gone = ({ onClose }: { onClose: () => void }) => (
 
 const ReadOnlyNote = () => (
   <p className="insp__note">
-    Click a name or a value to change it: it goes in as an op under your name, through the same schema checks as Claude's. New boxes and routes are
-    modelled, not drawn: ask Claude.
+    Click a name or a value to change it. Every change goes in as an op under your name, through the same checks as Claude's, and Ctrl+Z takes back
+    your own. Add more from the palette; drag from a box's right edge to connect it.
   </p>
 );
 

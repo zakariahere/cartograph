@@ -3,10 +3,12 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ActivityEntry, ElementView, ModelView, PageOp, PeerState, Presence, ThreadView, WorkspaceInfo } from "../src/protocol.ts";
 import { api, useLive } from "./api.ts";
-import { Canvas, type Mark, type Selection } from "./canvas.tsx";
+import { Canvas, type CanvasEditing, type Mark, type Selection } from "./canvas.tsx";
 import { ClaudeDock, agentName, claudeJustWrote, claudeStore, loadClaude, useClaude } from "./claude.tsx";
 import { Facepile, LaserIcon, NameDialog, isDetached } from "./collab.tsx";
+import { type Candidate, History, addElement, addGroup, candidates, groupBusy, inverse, linkOps, moveOps, removeOps } from "./editing.ts";
 import { type Direction, type Layout, layoutFor, withoutLayers } from "./layout.ts";
+import { ConnectMenu, DRAG_TYPE, NamePrompt, Palette, type Picked, decodePick } from "./palette.tsx";
 import { SignalPaths, ZBMonogram } from "./brand/identity.tsx";
 import { type CommentApi, type EditApi, Inspector, Overview, Sidebar, type Tab } from "./panels.tsx";
 import { type Identity, laserStore, loadIdentity, peerStore, room, saveIdentity, usePeerMeta } from "./presence.ts";
@@ -17,6 +19,11 @@ const AGENT_COLOR = "#315cfd";
 const SYSTEM_AUTHORS = new Set(["import", "external"]);
 
 type Theme = "light" | "dark";
+
+/** A floating card on the stage: a name for something just dropped, or which edge kind to draw. */
+type Pop =
+  | { type: "name"; x: number; y: number; title: string; placeholder: string; done: (name: string) => Promise<string | undefined> }
+  | { type: "connect"; x: number; y: number; list: readonly Candidate[]; flipped: boolean };
 
 const params = new URLSearchParams(location.search);
 const initialTheme = (): Theme =>
@@ -75,6 +82,16 @@ export const App = () => {
   const [override, setOverride] = useState<Record<string, string>>({});
   const [ghosts, setGhosts] = useState<Record<string, PeerState>>({});
   const viewRef = useRef<{ x: number; y: number; zoom: number } | undefined>(undefined);
+
+  // ---- hand editing: this tab's own history, a floating card, a passing word
+  const hist = useRef(new History());
+  const [, setHistTick] = useState(0);
+  const [pop, setPop] = useState<Pop>();
+  const [notice, setNotice] = useState<string>();
+  const modelRef = useRef(model);
+  modelRef.current = model;
+  /** Shown once the layout has it: something just added, to bring into view. */
+  const pendingFocus = useRef<string | undefined>(undefined);
 
   const fit = useCallback((ids: readonly string[] = []) => setFitRequest((f) => ({ n: f.n + 1, ids })), []);
 
@@ -198,6 +215,9 @@ export const App = () => {
         if (key !== layoutKey.current) {
           layoutKey.current = key;
           fit(fitRequest.n === 0 ? fitRequest.ids : []);
+        } else if (pendingFocus.current && l.elements.some((p) => p.el.id === pendingFocus.current)) {
+          fit([pendingFocus.current]);
+          pendingFocus.current = undefined;
         }
       })
       .catch((e) => setError(`layout failed: ${(e as Error).message}`));
@@ -340,12 +360,23 @@ export const App = () => {
     return () => window.clearTimeout(t);
   }, [pointer]);
 
-  // keyboard: / or Ctrl+K to search, L for the laser, Esc to clear (and stop following, and put the laser away)
+  // the keyboard handler is bound once: it reaches the latest actions through this ref
+  const keys = useRef({ undo: () => {}, redo: () => {}, del: () => {} });
+  // keyboard: / or Ctrl+K to search, L for the laser, Esc to clear (and stop following, and put the laser away),
+  // Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) for this tab's own edits, Delete for the selection
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
-      if ((e.key === "/" && !typing) || (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey))) {
+      const mod = e.ctrlKey || e.metaKey;
+      if (!typing && mod && !e.altKey && (e.key.toLowerCase() === "z" || e.key.toLowerCase() === "y")) {
+        e.preventDefault();
+        if (e.key.toLowerCase() === "y" || e.shiftKey) keys.current.redo();
+        else keys.current.undo();
+      } else if (!typing && (e.key === "Delete" || e.key === "Backspace") && !mod) {
+        e.preventDefault();
+        keys.current.del();
+      } else if ((e.key === "/" && !typing) || (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey))) {
         e.preventDefault();
         searchRef.current?.focus();
       } else if (e.key.toLowerCase() === "l" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -360,6 +391,7 @@ export const App = () => {
         setSpot(undefined);
         setFollowing(undefined);
         setLaser(false);
+        setPop(undefined);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -444,16 +476,179 @@ export const App = () => {
       fit([id]);
     },
   };
-  const edit: EditApi = {
-    save: async (id, key, value) => {
-      if (!model || !name) return "no model";
-      const op: PageOp = key === "name" ? { op: "rename", id, name: String(value) } : { op: "set", id, key, value };
-      const r = await room.ops(name, model.version, [op]);
-      if (r.status === 409) {
-        void reload(name);
-        return "someone changed the model meanwhile: here is the latest, try again";
+  const say = useCallback((text: string) => setNotice(text), []);
+  useEffect(() => {
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice(undefined), 6000);
+    return () => window.clearTimeout(t);
+  }, [notice]);
+  // an undo never reaches into another model
+  useEffect(() => {
+    hist.current.clear();
+    setHistTick((n) => n + 1);
+    setPop(undefined);
+  }, [name]);
+
+  const nameOf = (id: string) => modelRef.current?.elements.find((e) => e.id === id)?.name ?? modelRef.current?.groups.find((g) => g.id === id)?.name ?? id;
+
+  /** Sends ops against the version on screen. Answers with what to tell the person, or nothing when it went in. */
+  const send = async (ops: readonly PageOp[]): Promise<string | undefined> => {
+    const m = modelRef.current;
+    if (!m || !name) return "no model";
+    const r = await room.ops(name, m.version, [...ops]);
+    if (r.status === 409) {
+      await reload(name);
+      return "someone changed the model meanwhile: here is the latest, try again";
+    }
+    if (!r.ok) return err(r);
+    await reload(name);
+    return undefined;
+  };
+
+  /** One gesture, one transaction, one undo step. */
+  const apply = async (label: string, ops: readonly PageOp[]): Promise<string | undefined> => {
+    const m = modelRef.current;
+    if (!m || !name || ops.length === 0) return undefined;
+    const backward = inverse(m, ops);
+    const e = await send(ops);
+    if (!e) {
+      hist.current.record({ model: name, label, forward: ops, backward });
+      setHistTick((n) => n + 1);
+    }
+    return e;
+  };
+
+  const undo = async () => {
+    const s = name ? hist.current.peekUndo(name) : undefined;
+    if (!s) return;
+    const e = await send(s.backward);
+    if (e?.startsWith("someone changed")) return say("The model moved on meanwhile: press Ctrl+Z again to undo on top of the latest.");
+    if (e) {
+      hist.current.dropUndo();
+      say(`Cannot undo “${s.label}”: ${e}`);
+    } else {
+      hist.current.undid();
+      say(`Undone: ${s.label}`);
+    }
+    setHistTick((n) => n + 1);
+  };
+
+  const redo = async () => {
+    const s = name ? hist.current.peekRedo(name) : undefined;
+    if (!s) return;
+    const e = await send(s.forward);
+    if (e?.startsWith("someone changed")) return say("The model moved on meanwhile: press Ctrl+Shift+Z again to redo on top of the latest.");
+    if (e) {
+      hist.current.dropRedo();
+      say(`Cannot redo “${s.label}”: ${e}`);
+    } else hist.current.redid();
+    setHistTick((n) => n + 1);
+  };
+
+  const remove = async (s: NonNullable<Selection>): Promise<string | undefined> => {
+    const m = modelRef.current;
+    if (!m) return "no model";
+    if (s.type === "group") {
+      const busy = groupBusy(m, s.id);
+      if (busy) return `${nameOf(s.id)} cannot go: ${busy}`;
+    }
+    const edge = s.type === "edge" ? m.edges.find((e) => e.id === s.id) : undefined;
+    const label = edge ? `Delete ${nameOf(edge.from)} → ${nameOf(edge.to)}` : `Delete ${nameOf(s.id)}`;
+    const e = await apply(label, removeOps(m, s.id));
+    if (!e) setSelection(null);
+    return e;
+  };
+
+  /** Where a click on the palette adds: the group selected, the group of the element selected, or the scope. */
+  const contextGroup = (): string | undefined => {
+    const m = modelRef.current;
+    if (selection?.type === "group") return selection.id;
+    if (selection?.type === "element") return m?.elements.find((e) => e.id === selection.id)?.group;
+    return scope;
+  };
+
+  const startAdd = (pick: Picked, at: { x: number; y: number }, group?: string) => {
+    const m = modelRef.current;
+    if (!m) return;
+    const where = group ? ` in ${nameOf(group)}` : "";
+    if (pick.type === "group") {
+      setPop({
+        type: "name",
+        ...at,
+        title: `New group${where}`,
+        placeholder: "e.g. Payments team",
+        done: async (n) => {
+          const { id, ops } = addGroup(modelRef.current ?? m, n, group);
+          const e = await apply(`Add group ${n}`, ops);
+          if (!e) (setPop(undefined), setSelection({ type: "group", id }));
+          return e;
+        },
+      });
+      return;
+    }
+    const kind = m.kinds[pick.item.kind];
+    // adding to a hidden layer shows it: nobody adds what they cannot see
+    if (kind && hidden.has(kind.addon)) toggleLayer(kind.addon);
+    setPop({
+      type: "name",
+      ...at,
+      title: `New ${pick.item.label}${where}`,
+      placeholder: "Name",
+      done: async (n) => {
+        const { id, ops } = addElement(modelRef.current ?? m, pick.item, n, group);
+        const e = await apply(`Add ${n}`, ops);
+        if (!e) {
+          setPop(undefined);
+          pendingFocus.current = id;
+          setSelection({ type: "element", id });
+        }
+        return e;
+      },
+    });
+  };
+
+  const connect = async (c: Candidate, flipped: boolean) => {
+    setPop(undefined);
+    const e = await apply(`Connect ${c.sentence}`, linkOps(c));
+    say(e ?? (flipped ? `Connected the other way round: ${c.sentence}` : `Connected: ${c.sentence}`));
+  };
+
+  const editing: CanvasEditing = {
+    onDrop: startAdd,
+    targets: (from) => {
+      const m = modelRef.current;
+      const ok = new Set<string>();
+      if (m) for (const e of m.elements) if (e.id !== from && candidates(m, from, e.id).list.length > 0) ok.add(e.id);
+      return ok;
+    },
+    onConnect: (from, to, at) => {
+      const m = modelRef.current;
+      if (!m) return;
+      const { list, flipped } = candidates(m, from, to);
+      if (list.length === 0) {
+        const kindOf = (id: string) => m.kinds[m.elements.find((e) => e.id === id)?.kind ?? ""]?.label ?? "element";
+        const linked = m.edges.some((e) => (e.from === from && e.to === to) || (e.from === to && e.to === from));
+        return say(
+          linked
+            ? `${nameOf(from)} and ${nameOf(to)} are already connected in every way the add-ons allow.`
+            : `No connection joins a ${kindOf(from)} and a ${kindOf(to)}: none of the enabled add-ons declares one.`,
+        );
       }
-      return err(r);
+      if (list.length === 1) return void connect(list[0]!, flipped);
+      setPop({ type: "connect", ...at, list, flipped });
+    },
+  };
+
+  const edit: EditApi = {
+    save: (id, key, value) => {
+      const op: PageOp = key === "name" ? { op: "rename", id, name: String(value) } : { op: "set", id, key, value };
+      return apply(key === "name" ? `Rename ${nameOf(id)} to ${value}` : `Set ${key} on ${nameOf(id)}`, [op]);
+    },
+    remove,
+    move: (id, group) => {
+      const m = modelRef.current;
+      if (!m) return Promise.resolve("no model");
+      return apply(group ? `Move ${nameOf(id)} to ${nameOf(group)}` : `Take ${nameOf(id)} out of its group`, moveOps(m, id, group));
     },
     focus: (id, key) => room.patch({ editing: key ? { id, key } : null }),
     editors: (id, key) =>
@@ -461,6 +656,17 @@ export const App = () => {
         .filter((p) => p.model === name && p.editing?.id === id && p.editing.key === key)
         .map((p) => ({ name: p.name, color: p.color })),
   };
+
+  keys.current = {
+    undo: () => void undo(),
+    redo: () => void redo(),
+    del: () => {
+      if (selection) void remove(selection).then((e) => e && say(e));
+    },
+  };
+  const undoStep = name ? hist.current.peekUndo(name) : undefined;
+  const redoStep = name ? hist.current.peekRedo(name) : undefined;
+  const stageBox = () => stageRef.current?.getBoundingClientRect();
 
   const join = (id: Identity) => {
     saveIdentity(id);
@@ -600,6 +806,15 @@ export const App = () => {
           className={`stage${target ? " is-following" : ""}`}
           ref={stageRef}
           style={target ? ({ "--peer": target.color } as React.CSSProperties) : undefined}
+          // the map takes drops itself; an empty model has no map yet, so the stage does
+          onDragOver={(e) => {
+            if (model && e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault();
+          }}
+          onDrop={(e) => {
+            const pick = decodePick(e.dataTransfer.getData(DRAG_TYPE));
+            const r = stageBox();
+            if (pick && model) (e.preventDefault(), startAdd(pick, { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) }));
+          }}
         >
           {target && (
             <div className="cg-following" role="status">
@@ -641,6 +856,7 @@ export const App = () => {
                 }}
                 onUserMove={() => setFollowing(undefined)}
                 {...(followView ? { follow: followView } : {})}
+                editing={editing}
               />
             </ReactFlowProvider>
           )}
@@ -649,7 +865,10 @@ export const App = () => {
               <SignalPaths pulse="loop" />
               <div className="cg-island__text">
                 <h2>Nothing modelled yet</h2>
-                <p>Ask {agentName(claude)} below to model your design, for example “model our order flow on Kafka”. Each element appears here the moment it is written.</p>
+                <p>
+                  Ask {agentName(claude)} below to model your design, for example “model our order flow on Kafka”, or drag something in from Add. Each element appears here the
+                  moment it is written.
+                </p>
               </div>
             </div>
           )}
@@ -667,6 +886,31 @@ export const App = () => {
           {!model && !ws && !error && (
             <div className="cg-island" data-brand-theme="dark">
               <SignalPaths pulse="loop" />
+            </div>
+          )}
+          {model && (
+            <Palette
+              model={model}
+              hidden={hidden}
+              onPick={(p) => {
+                const r = stageBox();
+                startAdd(p, { x: (r?.width ?? 600) / 2 - 150, y: 96 }, contextGroup());
+              }}
+              {...(undoStep ? { undo: undoStep.label } : {})}
+              {...(redoStep ? { redo: redoStep.label } : {})}
+              onUndo={() => void undo()}
+              onRedo={() => void redo()}
+            />
+          )}
+          {pop?.type === "name" && (
+            <NamePrompt key={`${pop.title}${pop.x}${pop.y}`} x={pop.x} y={pop.y} title={pop.title} placeholder={pop.placeholder} {...(stageBox() ? { stage: stageBox()! } : {})} onDone={pop.done} onCancel={() => setPop(undefined)} />
+          )}
+          {pop?.type === "connect" && (
+            <ConnectMenu x={pop.x} y={pop.y} list={pop.list} flipped={pop.flipped} {...(stageBox() ? { stage: stageBox()! } : {})} onPick={(c) => void connect(c, pop.flipped)} onCancel={() => setPop(undefined)} />
+          )}
+          {notice && (
+            <div className="cg-notice" role="status" onClick={() => setNotice(undefined)}>
+              {notice}
             </div>
           )}
           {pointer && (

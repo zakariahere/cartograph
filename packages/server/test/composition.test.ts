@@ -71,3 +71,17 @@ describe("CQRS meets Kafka and MongoDB", () => {
     expect(fs.some((f) => f.rule === "reliability.retry-not-idempotent" && f.subjects[0] === "summary")).toBe(false);
   });
 });
+
+describe("the palette of the built-in add-ons", () => {
+  it("offers every element kind, each with starter props the schema accepts", () => {
+    const offered = new Set(reg.palette.flatMap((p) => p.entries.map((e) => e.kind)));
+    expect(AVAILABLE_ADDONS.flatMap((a) => a.elementTypes.map((t) => t.kind)).filter((k) => !offered.has(k))).toEqual([]);
+    for (const p of reg.palette)
+      for (const e of p.entries) expect(reg.validateOp(emptyModel("t"), put("x", e.kind, e.props ?? {})), `${e.label ?? e.kind}`).toEqual([]);
+  });
+
+  it("starts a Kafka topic as production wants it: three replicas, two in sync", () => {
+    const topic = reg.palette.find((p) => p.addon === "kafka")!.entries.find((e) => e.kind === "kafka.topic")!;
+    expect(topic.props).toMatchObject({ "replication.factor": 3, "min.insync.replicas": 2 });
+  });
+});
