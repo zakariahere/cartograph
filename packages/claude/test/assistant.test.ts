@@ -103,6 +103,10 @@ describe("Claude in the room", () => {
     expect("run" in r).toBe(true);
     await assistant.idle();
 
+    // "Claude has read it" once, right after the start, though three responses streamed
+    expect(events.filter((e) => e.kind === "seen")).toEqual([{ kind: "seen", run: (r as { run: string }).run }]);
+    expect(events.findIndex((e) => e.kind === "seen")).toBe(1);
+
     // the page saw the upsert grow: first an item with only an id, later the whole thing
     const partials = events.filter((e): e is Extract<ClaudeEvent, { kind: "call" }> => e.kind === "call" && e.call === "tu1");
     expect(partials.length).toBeGreaterThan(3);

@@ -101,6 +101,10 @@ describe("which calls still belong on the map", () => {
     let ui: ClaudeUi = { status: { model: "m", effort: "high", credentials: "env", canAsk: true }, turns: [] };
     ui = ev({ kind: "start", run: "r", by: "Zak", prompt: "hi", at: "" }, ui);
     expect(ui.status?.busy).toEqual({ run: "r", by: "Zak" });
+    expect(ui.turns[0]!.seen).toBeUndefined();
+    ui = ev({ kind: "seen", run: "r" }, ui);
+    expect(ui.turns[0]!.seen).toBe(true);
+    expect(ev({ kind: "seen", run: "r" }, ui)).toBe(ui);
     ui = ev({ kind: "text", run: "r", delta: "Hel" }, ui);
     ui = ev({ kind: "text", run: "r", delta: "lo" }, ui);
     ui = ev({ kind: "call", run: "r", call: "a", tool: "model_outline", input: {}, done: false }, ui);

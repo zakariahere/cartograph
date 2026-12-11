@@ -156,6 +156,8 @@ export type ClaudeOutcome = "done" | "stopped" | "failed" | "refused" | "limit";
  */
 export type ClaudeEvent =
   | { kind: "start"; run: string; by: string; prompt: string; model?: string; at: string }
+  /** The API has the prompt and Claude has started on it: the first response of the run began. */
+  | { kind: "seen"; run: string }
   | { kind: "text"; run: string; delta: string }
   | { kind: "thinking"; run: string; delta: string }
   | { kind: "call"; run: string; call: string; tool: string; input: unknown; done: boolean }

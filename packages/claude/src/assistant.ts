@@ -98,6 +98,8 @@ interface Run {
   readonly id: string;
   readonly by: string;
   readonly abort: AbortController;
+  /** The first response of the run has begun. */
+  seen?: boolean;
 }
 
 /**
@@ -291,6 +293,12 @@ export class Assistant implements AssistantPort {
     for await (const ev of stream) {
       if (run.abort.signal.aborted) break;
       switch (ev.type) {
+        case "message_start":
+          if (!run.seen) {
+            run.seen = true;
+            this.send({ kind: "seen", run: run.id });
+          }
+          break;
         case "content_block_start":
           if (ev.content_block.type === "tool_use") {
             calls.set(ev.index, { id: ev.content_block.id, name: ev.content_block.name, sent: 0 });

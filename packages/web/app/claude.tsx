@@ -172,6 +172,11 @@ const Turn = ({ t, model, onGo, mine }: { t: TurnView; model?: ModelView; onGo: 
       <p className={`cg-cl__ask${mine ? " is-mine" : ""}`}>
         <span className="cg-cl__by">{t.by}</span>
         {t.prompt}
+        {t.seen && (
+          <span className="cg-cl__seen" role="img" aria-label="Claude has read this" title="Claude has read this">
+            👀
+          </span>
+        )}
       </p>
       {t.entries.map((e, i) => {
         if (e.type === "call") {

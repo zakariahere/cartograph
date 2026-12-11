@@ -21,6 +21,8 @@ export interface TurnView {
   readonly at: string;
   readonly entries: readonly Entry[];
   readonly calls: Readonly<Record<string, CallView>>;
+  /** Claude has the prompt and started on it. */
+  readonly seen?: boolean;
   readonly outcome?: Extract<ClaudeEvent, { kind: "end" }>["outcome"];
   readonly message?: string;
   readonly usage?: ClaudeUsage;
@@ -48,6 +50,10 @@ export const applyClaude = (ui: ClaudeUi, e: ClaudeEvent, now = Date.now()): Cla
   const t = ui.turns[i]!;
   let next: TurnView = t;
   switch (e.kind) {
+    case "seen":
+      if (t.seen) return ui;
+      next = { ...t, seen: true };
+      break;
     case "text":
     case "thinking": {
       const last = t.entries[t.entries.length - 1];
