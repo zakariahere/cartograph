@@ -1,5 +1,5 @@
 {
   "models": "docs/architecture",
   "opLog": ".cartograph",
-  "addons": ["kafka", "mongo", "cqrs", "reliability"]
+  "addons": ["kafka", "mongo", "cqrs", "agents", "reliability"]
 }

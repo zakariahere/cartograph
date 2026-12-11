@@ -5,11 +5,13 @@ elements, edges and groups, validated by add-on schemas, checked by add-on rules
 through recorded operations. Senior developers review the design in a PR. Claude reads and edits
 the same model through MCP tools. Pictures are renders of the model, never the source.
 
-A domain-free core carries four add-ons: Kafka, MongoDB and CQRS as domains, and the reliability
+A domain-free core carries five add-ons: Kafka, MongoDB, CQRS and agents as domains, and the reliability
 lens, a cross-cutting add-on that reads every domain through its adapter and grades each flow
 against the Well-Architected reliability pillar ([docs/reliability-lens.md](docs/reliability-lens.md)).
 CQRS is the logical layer and meets Kafka topics and Mongo collections through bridge edges wired
 at the composition root, so no add-on names another ([docs/cqrs-and-mongo.md](docs/cqrs-and-mongo.md)).
+The agents add-on designs AI agent systems with NeMo Agent Toolkit concepts: ReAct, ReWOO,
+reasoning and router agents, MCP and A2A, memory, evaluation and tracing ([docs/agent-design.md](docs/agent-design.md)).
 
 ![The example model, exported to Excalidraw](docs/architecture/shop.png)
 
@@ -79,7 +81,7 @@ so each developer runs this line once.
 and tools, which keeps Claude's context small.
 
 ```json
-{ "models": "docs/architecture", "opLog": ".cartograph", "addons": ["kafka", "mongo", "cqrs", "reliability"] }
+{ "models": "docs/architecture", "opLog": ".cartograph", "addons": ["kafka", "mongo", "cqrs", "agents", "reliability"] }
 ```
 
 - **Models** (`docs/architecture/<name>.cg.jsonl`) are committed. They use canonical JSONL: one line
@@ -108,6 +110,7 @@ and tools, which keeps Claude's context small.
 | `kafka_check_ordering(topic)` | Kafka only. A per-key ordering verdict, from producers to consumers, in one call. |
 | `cqrs_trace(command)` | CQRS only. One command end to end: decision, events, read models, sagas, where it turns eventual, problems on the path. |
 | `mongo_plan(collection)` | MongoDB only. The index each access pattern gets (ESR), in-memory sorts, idle indexes, document size. |
+| `agents_budget(agent?)` | Agents only. The worst case of one request (LLM, tool and memory calls, latency) from the pattern, caps and timeouts, against the agent's budget. |
 | `reliability_score(flow?)` | Reliability lens only. Grades each flow against the reliability practices, worst first. |
 
 Every answer uses a compact line format: `<id> <kind> ["name"] key=value ...`. Output sizes,
@@ -123,6 +126,7 @@ startup time and memory are in [docs/measurements.md](docs/measurements.md).
 | `packages/addon-kafka` | Kafka kinds, edges, seven rules, `kafka_check_ordering`, and Kafka's adapter for the reliability lens. |
 | `packages/addon-cqrs` | CQRS kinds in event-storming colours, the `published_on` and `stored_in` bridges, ten rules, `cqrs_trace`, and its lens adapter. |
 | `packages/addon-mongo` | MongoDB kinds, embed vs reference, an ESR planner, eight rules, `mongo_plan`, and its lens adapter. |
+| `packages/addon-agents` | Agent-system kinds (agents by pattern, models, tools, MCP servers, A2A agents, memory, auth, evals, tracing), fourteen rules, `agents_budget`, and its lens adapter with NAT's defaults. |
 | `packages/addon-reliability` | The reliability lens: its port (roles and facts), ten checks, derived flows, scores, badges and `reliability_score`. Names no domain. |
 | `packages/web` | The live view: HTTP API, the room (presence over server-sent events, comments, page ops), file watch, and the React Flow app in `app/`. |
 | `packages/claude` | Claude in the room: the agent loop on the Messages API behind the web package's `AssistantPort`, over the same tool specs as MCP. |
@@ -143,6 +147,7 @@ the core was tempted to learn Kafka, and what it does instead.
 - `npm run dev` rebuilds the server and the app on every save.
 - `node scripts/example.mjs` rebuilds the example model over stdio, through the same tools Claude uses, then validates and draws it.
 - `node scripts/insurance.mjs` rebuilds the embedded-insurance example (CQRS on Kafka and MongoDB) the same way, then validates, traces and scores it.
+- `node scripts/agents.mjs` rebuilds the claims-desk agents example (a NAT router over ReAct, ReWOO and reasoning agents), then validates, prices and scores it.
 - `node scripts/measure.mjs` rewrites `docs/measurements.md`.
 
 ## Not yet
