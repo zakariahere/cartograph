@@ -51,6 +51,17 @@ vLLM, or a hosted endpoint. Point `cartograph.json` at it:
 
 Leave the `assistant` block out and nothing changes: Claude, configured by `claude` as above.
 
+**The model is yours to swap.** Nothing in Cartograph is tied to one model: any id the server
+knows works, and `model` may be left out altogether. Then Cartograph asks the server's `/models`
+and takes the one it serves, at start and again on each **New chat**, so loading another model in
+llama-server or LM Studio is all it takes to change who answers. A server that lists several
+(Ollama lists everything pulled) gets a message naming them, so you pick one instead of
+Cartograph guessing.
+
+```json
+{ "assistant": { "provider": "openai", "baseUrl": "http://127.0.0.1:8085/v1" } }
+```
+
 | Runtime    | `baseUrl`                     | Tool arguments stream                    |
 | ---------- | ----------------------------- | ---------------------------------------- |
 | Ollama     | `http://127.0.0.1:11434/v1`   | whole, one chunk per call: boxes pop in  |
@@ -69,7 +80,7 @@ For one run, the environment overrides the file: `CARTOGRAPH_ASSISTANT_PROVIDER`
 With llama.cpp's `llama-server` already running a model:
 
 ```powershell
-$env:CARTOGRAPH_ASSISTANT_PROVIDER='openai'; $env:CARTOGRAPH_ASSISTANT_BASE_URL='http://127.0.0.1:8085/v1'; $env:CARTOGRAPH_ASSISTANT_MODEL='qwen4-35b-a3b'; npm run view
+$env:CARTOGRAPH_ASSISTANT_PROVIDER='openai'; $env:CARTOGRAPH_ASSISTANT_BASE_URL='http://127.0.0.1:8085/v1'; npm run view
 ```
 
 `npm run demo:local` (after `npm run build`) plays the scripted session through this plugin, with
@@ -78,7 +89,8 @@ arguments streamed in fragments; add `-- --whole` to see Ollama's whole-call beh
 ### Model profiles
 
 Local models differ in what they can read, how they like to be sampled and how well they call
-tools, so each model id is matched to a profile (`packages/provider-openai/src/profiles.ts`):
+tools, so each model id is matched to a profile. A profile only tunes; a model without one runs on
+the `generic` profile and shows as "Assistant" (set `label` to name it) (`packages/provider-openai/src/profiles.ts`):
 
 | Profile          | Matches                             | Context | Max out | Sampling                 |
 | ---------------- | ----------------------------------- | ------- | ------- | ------------------------ |

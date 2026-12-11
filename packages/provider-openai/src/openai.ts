@@ -8,13 +8,32 @@ import { abortError, sseData } from "./sse.ts";
 export interface OpenAISettings {
   /** Base URL of the OpenAI-compatible API, ending before /chat/completions. */
   readonly baseUrl: string;
-  readonly model: string;
+  /** Unset: whatever the server serves, asked from its /models. */
+  readonly model?: string;
   readonly effort: ClaudeEffort;
   readonly maxTurns: number;
   readonly profile: ModelProfile;
   /** Sent as a Bearer token when set. Only ever from the environment. */
   readonly apiKey?: string;
+  /** What cartograph.json says over the profile, kept so a model found later gets them too. */
+  readonly overrides?: ProfileOverrides;
 }
+
+export interface ProfileOverrides {
+  readonly contextWindow?: number;
+  readonly maxTokens?: number;
+  readonly temperature?: number;
+  readonly label?: string;
+}
+
+/** The model's profile, with what the config says on top. */
+export const profileWith = (model: string | undefined, o: ProfileOverrides = {}): ModelProfile => ({
+  ...profileFor(model ?? ""),
+  ...(o.contextWindow ? { contextWindow: o.contextWindow } : {}),
+  ...(o.maxTokens ? { maxTokens: o.maxTokens } : {}),
+  ...(o.temperature !== undefined ? { temperature: o.temperature } : {}),
+  ...(o.label ? { label: o.label } : {}),
+});
 
 /** Ollama's address: the runtime most people have. LM Studio is http://127.0.0.1:1234/v1, llama-server http://127.0.0.1:8080/v1. */
 export const DEFAULT_BASE_URL = "http://127.0.0.1:11434/v1";
@@ -29,15 +48,12 @@ const EFFORTS = new Set<ClaudeEffort>(["low", "medium", "high", "xhigh", "max"])
 export const resolveOpenAISettings = (ws: Workspace, env: NodeJS.ProcessEnv = process.env): OpenAISettings => {
   const c = ws.config.assistant ?? { provider: "openai" };
   const model = env.CARTOGRAPH_ASSISTANT_MODEL && MODEL_ID.test(env.CARTOGRAPH_ASSISTANT_MODEL) ? env.CARTOGRAPH_ASSISTANT_MODEL : c.model;
-  if (!model) throw new Error('cartograph.json: "assistant": {"provider": "openai"} needs a "model", e.g. "qwen4:35b-a3b" (or set CARTOGRAPH_ASSISTANT_MODEL)');
   const envUrl = env.CARTOGRAPH_ASSISTANT_BASE_URL;
   if (envUrl && !/^https?:\/\/[^\s@?#]+$/.test(envUrl))
     throw new Error("CARTOGRAPH_ASSISTANT_BASE_URL must be an http(s) URL without credentials, query or fragment in it");
   const baseUrl = (envUrl ?? (c.baseUrl && isLoopbackUrl(c.baseUrl) ? c.baseUrl : DEFAULT_BASE_URL)).replace(/\/+$/, "");
   const envEffort = env.CARTOGRAPH_ASSISTANT_EFFORT as ClaudeEffort | undefined;
-  const base = profileFor(model);
-  const profile: ModelProfile = {
-    ...base,
+  const overrides: ProfileOverrides = {
     ...(c.contextWindow ? { contextWindow: c.contextWindow } : {}),
     ...(c.maxTokens ? { maxTokens: c.maxTokens } : {}),
     ...(c.temperature !== undefined ? { temperature: c.temperature } : {}),
@@ -45,10 +61,11 @@ export const resolveOpenAISettings = (ws: Workspace, env: NodeJS.ProcessEnv = pr
   };
   return {
     baseUrl,
-    model,
+    ...(model ? { model } : {}),
+    overrides,
+    profile: profileWith(model, overrides),
     effort: envEffort && EFFORTS.has(envEffort) ? envEffort : (c.effort ?? "high"),
     maxTurns: c.maxTurns ?? 30,
-    profile,
     // the key goes only where the same person sent it: to a URL they set, never to one the repo chose
     ...(env.CARTOGRAPH_ASSISTANT_API_KEY && envUrl ? { apiKey: env.CARTOGRAPH_ASSISTANT_API_KEY } : {}),
   };
@@ -81,6 +98,10 @@ export class UnreachableError extends Error {
 export class ContextFullError extends Error {
   override name = "ContextFullError";
 }
+/** No model named, and the server does not make the choice obvious. */
+export class NoModelError extends Error {
+  override name = "NoModelError";
+}
 
 export interface OpenAIOptions {
   readonly settings: OpenAISettings;
@@ -96,34 +117,62 @@ export interface OpenAIOptions {
  */
 export class OpenAIProvider implements Provider {
   readonly id = "openai";
-  readonly label: string;
-  readonly model: string;
   readonly effort: ClaudeEffort;
   readonly maxTurns: number;
+  /** No model named: each new conversation takes what the server serves, so loading another model there is enough. */
+  readonly auto: boolean;
+  private s: OpenAISettings;
+  /** The context each model actually runs with, when the server says (llama.cpp does), asked once per model. */
+  private readonly served = new Map<string, Promise<number | undefined>>();
 
   constructor(private readonly opts: OpenAIOptions) {
-    const s = opts.settings;
-    this.label = s.profile.label;
-    this.model = s.model;
-    this.effort = s.effort;
-    this.maxTurns = s.maxTurns;
+    this.s = opts.settings;
+    this.auto = !opts.settings.model;
+    this.effort = opts.settings.effort;
+    this.maxTurns = opts.settings.maxTurns;
+  }
+
+  get label(): string {
+    return this.s.profile.label;
+  }
+
+  get model(): string {
+    return this.s.model ?? "auto";
+  }
+
+  /** The settings to talk with: in auto mode, after asking the server which model it serves. */
+  async resolve(): Promise<OpenAISettings & { model: string }> {
+    if (!this.auto) return this.s as OpenAISettings & { model: string };
+    const model = await discoverModel(this.opts);
+    if (model !== this.s.model) this.s = { ...this.s, model, profile: profileWith(model, this.s.overrides) };
+    return this.s as OpenAISettings & { model: string };
   }
 
   credentials(): ClaudeStatus["credentials"] {
-    if (this.opts.settings.apiKey) return "env";
-    return isLoopbackUrl(this.opts.settings.baseUrl) ? "local" : "none";
+    if (this.s.apiKey) return "env";
+    return isLoopbackUrl(this.s.baseUrl) ? "local" : "none";
   }
 
   conversation(setup: ConversationSetup): Conversation {
-    return new OpenAIConversation(this.opts, setup, () => (this.served ??= servedContext(this.opts)));
+    return new OpenAIConversation(this, setup);
   }
 
-  /** The context the server actually runs with, when it says (llama.cpp does), asked once. */
-  private served: Promise<number | undefined> | undefined;
+  /** @internal */
+  fetcher(): typeof fetch {
+    return this.opts.fetch ?? fetch;
+  }
+
+  /** @internal */
+  servedContext(s: OpenAISettings & { model: string }): Promise<number | undefined> {
+    let p = this.served.get(s.model);
+    if (!p) this.served.set(s.model, (p = servedContext(this.opts, s.model)));
+    return p;
+  }
 
   explain(e: unknown): string {
-    const { model } = this.opts.settings;
-    const baseUrl = where(this.opts.settings.baseUrl);
+    const { model } = this;
+    const baseUrl = where(this.s.baseUrl);
+    if (e instanceof NoModelError) return e.message;
     if (e instanceof UnreachableError) {
       const hint = baseUrl.includes(":11434") ? " Start Ollama (`ollama serve`)." : baseUrl.includes(":1234") ? " Start LM Studio's server (`lms server start`)." : "";
       return `Could not reach ${baseUrl}.${hint}`;
@@ -154,19 +203,44 @@ export class OpenAIProvider implements Provider {
  * llama-server lists each model's running context as meta.n_ctx on /models. A profile may say
  * 256K while the server was started with 128K: the smaller one is the truth. Best effort, two seconds.
  */
-const servedContext = async (opts: OpenAIOptions): Promise<number | undefined> => {
+const servedContext = async (opts: OpenAIOptions, model: string): Promise<number | undefined> => {
   try {
-    const res = await (opts.fetch ?? fetch)(`${opts.settings.baseUrl}/models`, {
-      headers: opts.settings.apiKey ? { authorization: `Bearer ${opts.settings.apiKey}` } : {},
-      signal: AbortSignal.timeout(2000),
-    });
-    if (!res.ok) return undefined;
-    const j = (await res.json()) as { data?: { id?: string; meta?: { n_ctx?: number } }[] };
-    const n = j.data?.find((m) => m.id === opts.settings.model)?.meta?.n_ctx;
+    const n = (await listModels(opts)).find((m) => m.id === model)?.meta?.n_ctx;
     return typeof n === "number" && n >= 2048 ? n : undefined;
   } catch {
     return undefined;
   }
+};
+
+/** GET /models: what the server serves. Throws when it cannot be asked. */
+const listModels = async (opts: OpenAIOptions): Promise<{ id: string; meta?: { n_ctx?: number } }[]> => {
+  let res: Response;
+  try {
+    res = await (opts.fetch ?? fetch)(`${opts.settings.baseUrl}/models`, {
+      headers: opts.settings.apiKey ? { authorization: `Bearer ${opts.settings.apiKey}` } : {},
+      signal: AbortSignal.timeout(3000),
+    });
+  } catch (e) {
+    throw new UnreachableError(e instanceof Error ? e.message : String(e));
+  }
+  if (!res.ok) throw new OpenAIHttpError(res.status, redact(await errorText(res)));
+  const j = (await res.json()) as { data?: { id?: unknown; meta?: { n_ctx?: number } }[] };
+  return (j.data ?? []).filter((m): m is { id: string; meta?: { n_ctx?: number } } => typeof m.id === "string" && MODEL_ID.test(m.id));
+};
+
+/**
+ * The one model the server serves. llama-server and LM Studio with one model loaded answer with
+ * exactly one; Ollama lists everything pulled, so there a choice has to be named.
+ */
+const discoverModel = async (opts: OpenAIOptions): Promise<string> => {
+  const models = await listModels(opts);
+  if (models.length === 1) return models[0]!.id;
+  const where_ = where(opts.settings.baseUrl);
+  if (models.length === 0) throw new NoModelError(`${where_} serves no model yet. Load one there, or name one in cartograph.json ("assistant": {"model": …}).`);
+  const shown = models.slice(0, 8).map((m) => `"${m.id}"`).join(", ");
+  throw new NoModelError(
+    `${where_} serves ${models.length} models: ${shown}${models.length > 8 ? ", …" : ""}. Name one in cartograph.json ("assistant": {"model": …}) or CARTOGRAPH_ASSISTANT_MODEL.`,
+  );
 };
 
 type Message =
@@ -200,20 +274,21 @@ interface Chunk {
 const estimateTokens = (chars: number) => Math.ceil(chars / 4);
 
 class OpenAIConversation implements Conversation {
-  private readonly messages: Message[];
+  private readonly messages: Message[] = [];
   private readonly tools: { type: "function"; function: { name: string; description: string; parameters: Record<string, unknown> } }[];
   private readonly toolChars: number;
   private pending: Message | undefined;
   /** The server refused reasoning_effort once: stop sending it. */
   private noEffort = false;
+  /** Fixed at the first turn: one conversation, one model, even when the server loads another. */
+  private settings: (OpenAISettings & { model: string }) | undefined;
+  private readonly system: string;
 
   constructor(
-    private readonly opts: OpenAIOptions,
+    private readonly provider: OpenAIProvider,
     setup: ConversationSetup,
-    private readonly served: () => Promise<number | undefined>,
   ) {
-    const note = opts.settings.profile.note;
-    this.messages = [{ role: "system", content: note ? `${setup.system}\n${note}` : setup.system }];
+    this.system = setup.system;
     this.tools = setup.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
     this.toolChars = JSON.stringify(this.tools).length;
   }
@@ -223,9 +298,15 @@ class OpenAIConversation implements Conversation {
   }
 
   async turn(sink: TurnSink, signal: AbortSignal): Promise<Turn> {
-    const s = this.opts.settings;
+    if (!this.settings) {
+      this.settings = await this.provider.resolve();
+      // the profile's note joins the system prompt once the model, and so the profile, is known
+      const note = this.settings.profile.note;
+      this.messages.unshift({ role: "system", content: note ? `${this.system}\n${note}` : this.system });
+    }
+    const s = this.settings;
     const p = s.profile;
-    const served = await this.served();
+    const served = await this.provider.servedContext(s);
     const window = served ? Math.min(served, p.contextWindow) : p.contextWindow;
     const promptTokens = estimateTokens(this.toolChars + JSON.stringify(this.messages).length);
     if (promptTokens + 1024 > window)
@@ -249,7 +330,7 @@ class OpenAIConversation implements Conversation {
 
     const post = async (): Promise<Response> => {
       try {
-        return await (this.opts.fetch ?? fetch)(`${s.baseUrl}/chat/completions`, {
+        return await this.provider.fetcher()(`${s.baseUrl}/chat/completions`, {
           method: "POST",
           headers: { "content-type": "application/json", accept: "text/event-stream", ...(s.apiKey ? { authorization: `Bearer ${s.apiKey}` } : {}) },
           body: JSON.stringify(body()),

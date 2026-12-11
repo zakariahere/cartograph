@@ -71,7 +71,7 @@ const main = async () => {
     // The agent in the room: the view's own agent loop, with the tools Claude Code gets over MCP,
     // on the provider cartograph.json names (Claude unless it says otherwise).
     // Only the process that serves the view runs it; a process that joined a room has none.
-    const provider = providerFor(workspace);
+    const provider = await providerFor(workspace);
     const assistantAuthor = authorFor(provider, author);
     const assistantAgent = assistantAuthor === author ? agent : agentPresence(workspace, hub, assistantAuthor, provider.label);
     const assistant = new Assistant({

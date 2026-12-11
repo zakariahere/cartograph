@@ -289,9 +289,35 @@ describe("settings", () => {
     await expect(ws({ assistant: { provider: "openai", apiKey: "sk-x" } })).rejects.toThrow();
   });
 
-  it("needs a model", async () => {
-    const w = await ws({ assistant: { provider: "openai" } });
-    expect(() => resolveOpenAISettings(w, {})).toThrow(/needs a "model"/);
+  it("takes whatever model the server serves when none is named", async () => {
+    const w = await ws({ assistant: { provider: "openai", baseUrl: "http://127.0.0.1:8085/v1", temperature: 0.2 } });
+    const settings = resolveOpenAISettings(w, {});
+    expect(settings.model).toBeUndefined();
+    let served: { id: string; meta?: { n_ctx: number } }[] = [{ id: "qwen4-35b-a3b", meta: { n_ctx: 131_072 } }];
+    const fetchModels = (async (url: string) => {
+      expect(url).toBe("http://127.0.0.1:8085/v1/models");
+      return Response.json({ object: "list", data: served });
+    }) as unknown as typeof fetch;
+    const p = new OpenAIProvider({ settings, fetch: fetchModels });
+    expect(p.model).toBe("auto");
+    const s = await p.resolve();
+    expect(s.model).toBe("qwen4-35b-a3b");
+    // the found model gets its own profile, with the config still on top
+    expect(s.profile).toMatchObject({ family: "qwen4-35b-a3b", label: "Qwen", temperature: 0.2 });
+    expect(p.label).toBe("Qwen");
+    expect(p.model).toBe("qwen4-35b-a3b");
+
+    // a different model loaded on the server: the next conversation takes it
+    served = [{ id: "llama4-scout" }];
+    expect((await p.resolve()).profile.family).toBe("generic");
+    expect(p.label).toBe("Assistant");
+
+    // several to choose from (Ollama lists all it has): say which, do not guess
+    served = [{ id: "qwen4:35b-a3b" }, { id: "qwen3.8:27b" }];
+    const err = await p.resolve().catch((e: unknown) => e);
+    expect(p.explain(err)).toMatch(/serves 2 models: "qwen4:35b-a3b", "qwen3.8:27b"\. Name one/);
+    served = [];
+    expect(p.explain(await p.resolve().catch((e: unknown) => e))).toMatch(/serves no model yet/);
   });
 
   it("matches the Qwen models by the names the runtimes give them", () => {
