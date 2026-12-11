@@ -19,10 +19,13 @@ design yet.
    shared knowledge belongs in a retriever. Personal data gets a `retention`.
 5. Remote agents (A2A) and networked MCP servers get `auth_via`. When a multi-user agent writes
    through them, the auth should be `per-user`, or the remote cannot tell users apart.
-6. Give timeouts to every model, tool and memory, then run `agents_budget` on the top agent and
+6. MCP servers say the revisions they serve (`spec`); agents say the one their client speaks
+   (`mcp-spec`). Prefer 2026-07-28: stateless, so instances need no sticky sessions. Calls longer
+   than a minute become tasks; a server that confirms writes (`confirms`) is a valid approval.
+7. Give timeouts to every model, tool and memory, then run `agents_budget` on the top agent and
    compare with its `latency-budget`. Report the number, and which multiplication makes it.
-7. Top-level agents get an `evaluator` (trajectory for tool use, rag for grounding), with a judge
+8. Top-level agents get an `evaluator` (trajectory for tool use, rag for grounding), with a judge
    from another model family, and a `tracer`.
-8. With the reliability lens on, `reliability_score` grades the flow: timeouts, retries with
+9. With the reliability lens on, `reliability_score` grades the flow: timeouts, retries with
    backoff, idempotent writes, fallbacks on model calls. Declare those with `reliability:<key>`.
-9. Run `model_validate` after each change and report errors before proposing the design.
+10. Run `model_validate` after each change and report errors before proposing the design.

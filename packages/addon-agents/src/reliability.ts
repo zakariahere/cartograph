@@ -28,6 +28,8 @@ const elementFacts = (m: Model, ctx: RuleCtx, el: Element): Facts => {
       const callers = into(m, el.id, K.usesTool).map((a) => ctx.props(a).instances).filter((i) => i !== undefined).map(Number);
       return { critical, ...(callers.length ? { instances: Math.min(...callers), source: { instances: "runs inside its calling agents" } } : {}) };
     }
+    case K.mcp:
+      return { critical, ...(p.instances !== undefined ? { instances: Number(p.instances), source: { instances: "instances" } } : {}) };
     case K.memory:
       return { critical, ...(p.replicas !== undefined ? { replicas: Number(p.replicas), source: { replicas: "replicas" } } : {}) };
     default:

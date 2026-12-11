@@ -1,7 +1,7 @@
 import type { Element, Finding, Model, Rule, RuleCtx, Severity } from "@cartograph/core";
 import { budget } from "./budget.ts";
 import { callees, capOf, effectOf, els, fmt, into, isLoopback, ms, out, pattern, topAgents } from "./graph.ts";
-import { AUTONOMOUS, K, LOOPING, NO_LLM } from "./kinds.ts";
+import { AUTONOMOUS, K, LOOPING, NO_LLM, STATELESS_MCP, revisionsOf } from "./kinds.ts";
 
 const crit = (ctx: RuleCtx, ...xs: Element[]) => xs.some((x) => ctx.props(x).critical === true);
 const sev = (critical: boolean, hi: Severity = "warn", lo: Severity = "info"): Severity => (critical ? hi : lo);
@@ -231,6 +231,8 @@ export const rules: Rule[] = [
         .flatMap((a) =>
           callees(m, a.id)
             .filter((t) => t.kind !== K.agent && effectOf(m, ctx, t) === "irreversible")
+            // An MCP server that asks the user to confirm each write (input_required, or elicitation) is the approval.
+            .filter((t) => !(t.kind === K.mcp && ctx.props(t).confirms === true))
             .map((t) =>
               finding(
                 "agents.irreversible-needs-approval",
@@ -241,6 +243,90 @@ export const rules: Rule[] = [
               ),
             ),
         ),
+  },
+  {
+    id: "agents.mcp-version",
+    doc: "An agent's MCP client and its servers share a revision. 2026-07-28 dropped the initialize handshake: across that line a request fails with UnsupportedProtocolVersion.",
+    check: (m, ctx) =>
+      els(m, K.mcp).flatMap((srv) => {
+        const served = revisionsOf(ctx.props(srv).spec);
+        if (served.length === 0) return [];
+        return into(m, srv.id, K.usesTool)
+          .filter((a) => ctx.props(a)["mcp-spec"] !== undefined && !served.includes(String(ctx.props(a)["mcp-spec"])))
+          .map((a) => {
+            const client = String(ctx.props(a)["mcp-spec"]);
+            // Nothing served on the client's side of the stateless line: not just a version, a different protocol shape.
+            const across = served.every((r) => r >= STATELESS_MCP !== client >= STATELESS_MCP);
+            return finding(
+              "agents.mcp-version",
+              "error",
+              [srv.id, a.id],
+              `${a.id} speaks MCP ${client} but ${srv.id} serves ${served.join(", ")}${across ? ": one side expects an initialize handshake the other no longer has" : ""}`,
+              `serve ${client} too (servers may serve several revisions, found with server/discover), or move ${a.id}'s client to ${served.at(-1)}`,
+            );
+          });
+      }),
+  },
+  {
+    id: "agents.mcp-sessions",
+    doc: "Before 2026-07-28 a Streamable HTTP server keeps sessions (Mcp-Session-Id) in one instance: behind a load balancer, requests need sticky routing.",
+    check: (m, ctx) =>
+      els(m, K.mcp).flatMap((srv) => {
+        const p = ctx.props(srv);
+        const served = revisionsOf(p.spec);
+        if (p.transport === "stdio" || Number(p.instances ?? 1) < 2 || p.sticky === true) return [];
+        if (served.length > 0 && served.every((r) => r >= STATELESS_MCP)) return [];
+        return [
+          finding(
+            "agents.mcp-sessions",
+            served.length ? "warn" : "info",
+            [srv.id],
+            `${srv.id} runs ${p.instances} instances but ${served.length ? `serves ${served.join(", ")}, which keeps sessions` : "says no MCP revision, so it may keep sessions"}: a request routed to another instance loses its Mcp-Session-Id`,
+            `route on Mcp-Session-Id (sticky=true), or serve only ${STATELESS_MCP}: stateless, any instance answers`,
+          ),
+        ];
+      }),
+  },
+  {
+    id: "agents.mcp-deprecated",
+    doc: "Deprecated MCP features: the HTTP+SSE transport (since 2025-03-26), and Sampling in 2026-07-28.",
+    check: (m, ctx) =>
+      els(m, K.mcp).flatMap((srv) => {
+        const p = ctx.props(srv);
+        const fs: Finding[] = [];
+        if (p.transport === "sse")
+          fs.push(finding("agents.mcp-deprecated", "warn", [srv.id], `${srv.id} uses the HTTP+SSE transport, deprecated since 2025-03-26`, "transport=streamable-http"));
+        if (p.sampling === true && revisionsOf(p.spec).includes(STATELESS_MCP))
+          fs.push(
+            finding(
+              "agents.mcp-deprecated",
+              "warn",
+              [srv.id],
+              `${srv.id} relies on sampling, deprecated in ${STATELESS_MCP}: it borrows the client's model, and new clients will stop lending it`,
+              `give ${srv.id} its own model: uses_llm from a tool, or call the provider directly`,
+            ),
+          );
+        return fs;
+      }),
+  },
+  {
+    id: "agents.mcp-long-call",
+    doc: "A tool call longer than a minute should be a task: a handle the client polls and can cancel, not a stream held open that a dropped connection loses.",
+    check: (m, ctx) =>
+      els(m, K.mcp).flatMap((srv) => {
+        const p = ctx.props(srv);
+        const t = ms(p["call-timeout"]);
+        if (t === undefined || t <= 60_000 || p.tasks === true) return [];
+        return [
+          finding(
+            "agents.mcp-long-call",
+            "info",
+            [srv.id],
+            `${srv.id} may hold a call open for ${fmt(t)}: a dropped stream loses it${revisionsOf(p.spec).includes(STATELESS_MCP) ? ` (${STATELESS_MCP} has no stream resumability)` : ""}, and the retry starts the work again`,
+            "tasks=true: return a task handle, poll it with tasks/get, cancel it with tasks/cancel",
+          ),
+        ];
+      }),
   },
   {
     id: "agents.no-evals",

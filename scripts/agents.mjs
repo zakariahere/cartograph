@@ -1,7 +1,8 @@
 // Builds the agent-system example (docs/architecture/claims-agents.cg.jsonl) by driving the bundled
 // server over stdio, as Claude Code would. Fictional: Ohmstead's claims desk, where a router hands
 // each claim to a specialist agent. Patterns and defaults follow NVIDIA's NeMo Agent Toolkit
-// (runtime=nat). Some gaps are planted on purpose; the tool finds them.
+// (runtime=nat); MCP servers say which protocol revision they serve (2026-07-28 is the stateless one).
+// Some gaps are planted on purpose; the tool finds them.
 //   npm run build; node scripts/agents.mjs
 import { existsSync, rmSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -43,7 +44,7 @@ await call("model_upsert", {
     { id: "claims-desk", kind: "agents.agent", name: "Claims desk router", group: "desk", props: { pattern: "router", runtime: "nat", critical: true, instances: 3, "latency-budget": "45s" } },
 
     // Specialists.
-    { id: "intake", kind: "agents.agent", name: "Claim intake", group: "specialists", props: { pattern: "react", runtime: "nat", "max-tool-calls": 6, "max-history": 10 } },
+    { id: "intake", kind: "agents.agent", name: "Claim intake", group: "specialists", props: { pattern: "react", runtime: "nat", "max-tool-calls": 6, "max-history": 10, "mcp-spec": "2026-07-28" } },
     { id: "payout", kind: "agents.agent", name: "Payout", group: "specialists", props: { pattern: "tool-calling", critical: true } },
     { id: "repair-quote", kind: "agents.agent", name: "Repair quote", group: "specialists", props: { pattern: "rewoo", runtime: "nat", "max-tool-calls": 4 } },
     { id: "coverage-check", kind: "agents.agent", name: "Coverage check", group: "specialists", props: { pattern: "reasoning", runtime: "nat" } },
@@ -53,7 +54,7 @@ await call("model_upsert", {
     { id: "policy-lookup", kind: "agents.tool", name: "policy lookup", group: "claims-platform", props: { effect: "read", timeout: "2s", impl: "GET /policies/{number}" } },
     { id: "parts-pricing", kind: "agents.tool", name: "parts pricing", group: "claims-platform", props: { effect: "read", timeout: "3s" } },
     { id: "issue-refund", kind: "agents.tool", name: "issue refund", group: "claims-platform", props: { effect: "irreversible", timeout: "5s", impl: "POST /refunds" } },
-    { id: "claims-mcp", kind: "agents.mcp_server", name: "Claims MCP server", group: "claims-platform", props: { transport: "streamable-http", url: "https://claims.ohmstead.internal/mcp", "call-timeout": "10s", "tool-count": 12, effect: "write" } },
+    { id: "claims-mcp", kind: "agents.mcp_server", name: "Claims MCP server", group: "claims-platform", props: { transport: "streamable-http", url: "https://claims.ohmstead.internal/mcp", "call-timeout": "10s", "tool-count": 12, effect: "write", spec: "2025-11-25", instances: 3 } },
     { id: "policy-docs", kind: "agents.retriever", name: "Policy wording (RAG)", group: "claims-platform", props: { store: "milvus", embedder: "nv-embed", "top-k": 5, timeout: "1s" } },
     { id: "repair-partner", kind: "agents.remote_agent", name: "FixIt repair agent (A2A)", group: "partners", props: { url: "https://agents.fixit-repairs.example/a2a", owner: "partner", "task-timeout": "20s", effect: "write" } },
 

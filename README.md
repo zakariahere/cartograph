@@ -126,7 +126,7 @@ startup time and memory are in [docs/measurements.md](docs/measurements.md).
 | `packages/addon-kafka` | Kafka kinds, edges, seven rules, `kafka_check_ordering`, and Kafka's adapter for the reliability lens. |
 | `packages/addon-cqrs` | CQRS kinds in event-storming colours, the `published_on` and `stored_in` bridges, ten rules, `cqrs_trace`, and its lens adapter. |
 | `packages/addon-mongo` | MongoDB kinds, embed vs reference, an ESR planner, eight rules, `mongo_plan`, and its lens adapter. |
-| `packages/addon-agents` | Agent-system kinds (agents by pattern, models, tools, MCP servers, A2A agents, memory, auth, evals, tracing), fourteen rules, `agents_budget`, and its lens adapter with NAT's defaults. |
+| `packages/addon-agents` | Agent-system kinds (agents by pattern, models, tools, MCP servers, A2A agents, memory, auth, evals, tracing), eighteen rules (MCP 2026-07-28 included), `agents_budget`, and its lens adapter with NAT's defaults. |
 | `packages/addon-reliability` | The reliability lens: its port (roles and facts), ten checks, derived flows, scores, badges and `reliability_score`. Names no domain. |
 | `packages/web` | The live view: HTTP API, the room (presence over server-sent events, comments, page ops), file watch, and the React Flow app in `app/`. |
 | `packages/claude` | Claude in the room: the agent loop on the Messages API behind the web package's `AssistantPort`, over the same tool specs as MCP. |

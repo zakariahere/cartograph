@@ -34,6 +34,20 @@ Edges: `uses_llm` (with `role` planner/solver/router/judge), `uses_tool` (tools,
 agents, retrievers, inner agents; `order` for sequential steps), `remembers` (`mode`), `routes_to`
 (a router's branches), `auth_via`, `evaluates`, `traced_by`.
 
+### MCP revisions, and the stateless one
+
+People call it MCP 2.0; the spec calls it `2026-07-28`, because MCP revisions are dated. It is a
+different protocol shape: no `initialize` handshake and no sessions (`Mcp-Session-Id` is gone), so
+any instance behind a plain load balancer can answer any request. Server-initiated requests are
+replaced by multi round-trip requests (`input_required`, retried with the answers), tasks moved to
+an extension (`tasks/get`, `tasks/update`, `tasks/cancel`), stream resumability is gone, and
+Roots, Sampling and Logging are deprecated. A server may serve several revisions; clients find
+them with `server/discover`.
+
+So an MCP server says `spec` (the revisions it serves, comma-separated), `instances`, `sticky`,
+`tasks`, `confirms` (it asks the user before a write, which counts as the approval for an
+irreversible tool) and `sampling`. An agent says `mcp-spec`, the revision its client speaks.
+
 ### The patterns, and why the choice matters
 
 | Pattern | How it runs | LLM calls per request |
@@ -63,6 +77,10 @@ puts a number on it.
 | `agents.oauth-pkce` | the OAuth2 authorization code flow without PKCE (NAT's `use_pkce` is off by default) |
 | `agents.confused-deputy` | a multi-user agent writes through a remote with one shared credential |
 | `agents.irreversible-needs-approval` | an agent that picks its own tools can call an irreversible one with `approval: none` |
+| `agents.mcp-version` | an agent's MCP client speaks a revision its server does not serve (across 2026-07-28, the handshake itself differs) |
+| `agents.mcp-sessions` | a pre-2026-07-28 server runs several instances with no sticky routing: sessions get lost |
+| `agents.mcp-deprecated` | the HTTP+SSE transport, or sampling on a 2026-07-28 server |
+| `agents.mcp-long-call` | an MCP call that may last over a minute and is not a task |
 | `agents.no-evals`, `agents.no-tracing` | a top-level agent nothing evaluates or traces |
 | `agents.self-judge` | an LLM judge runs on the model of the agent it grades |
 | `agents.over-budget` | the worst case, worked out from the pattern, caps and timeouts, exceeds `latency-budget` |
@@ -101,8 +119,9 @@ Ohmstead's claims desk, a NAT router over intake (ReAct with an MCP server and m
 (tool-calling with a refund tool), repair quotes (ReWOO with a partner's A2A agent) and coverage
 checks (a reasoning agent over a policy reader with RAG). Planted problems: an uncapped payout loop
 that can refund with nobody approving, a global scratchpad behind a multi-user agent, a partner
-agent with no auth, OAuth without PKCE, a shared credential for writes, and a budget it cannot
-keep.
+agent with no auth, OAuth without PKCE, a shared credential for writes, an intake agent moved to
+MCP 2026-07-28 while its server still serves 2025-11-25 on three instances, and a budget it
+cannot keep.
 
 ## Later
 

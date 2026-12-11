@@ -36,6 +36,15 @@ export const AUTONOMOUS: readonly Pattern[] = ["react", "tool-calling", "respons
 /** Patterns that run fixed steps and need no model of their own. */
 export const NO_LLM: readonly Pattern[] = ["sequential", "parallel"];
 
+/** MCP revisions, by date. 2026-07-28 made the protocol stateless: no initialize handshake, no sessions. */
+export const MCP_REVISIONS = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] as const;
+export const STATELESS_MCP = "2026-07-28";
+const revision = z.enum(MCP_REVISIONS);
+const revisions = z
+  .string()
+  .refine((v) => v.split(",").every((r) => (MCP_REVISIONS as readonly string[]).includes(r.trim())), `MCP revisions, comma-separated: ${MCP_REVISIONS.join(", ")}`);
+export const revisionsOf = (v: unknown): string[] => (typeof v === "string" ? v.split(",").map((r) => r.trim()) : []);
+
 export const duration = z.string().regex(/^\d+(ms|s|m|h|d)$/, "use a duration like 500ms, 30s, 5m or 2h");
 
 const critical = z.boolean().default(false);
@@ -60,6 +69,7 @@ export const elementTypes: ElementType[] = [
       "max-tool-calls": z.int().min(1).optional().describe("Loop cap: tool calls (ReAct max_tool_calls, tool-calling max_iterations) or ReWOO plan steps."),
       "tool-retries": z.int().min(0).optional().describe("Retries of a failed tool call (tool_call_max_retries)."),
       "max-history": z.int().min(0).optional().describe("Conversation turns kept in the prompt."),
+      "mcp-spec": revision.optional().describe("The MCP revision its client speaks, e.g. 2026-07-28."),
       approval: z
         .enum(["none", "writes", "always"])
         .default("none")
@@ -108,6 +118,15 @@ export const elementTypes: ElementType[] = [
       "call-timeout": duration.optional().describe("Per tool call (NAT tool_call_timeout, 60s by default)."),
       "tool-count": z.int().min(0).optional().describe("Tools it exposes after include/exclude filters."),
       effect: effect("write").describe("The worst effect among its tools. Defaults to write: unknown remote tools are assumed to change things."),
+      spec: revisions.optional().describe("MCP revisions it serves, comma-separated, e.g. 2026-07-28 or 2025-11-25,2026-07-28."),
+      instances: z.int().min(1).optional(),
+      sticky: z.boolean().default(false).describe("True when the load balancer pins a client's session to one instance."),
+      tasks: z.boolean().default(false).describe("Long tools return a task handle the client polls (tasks/get) and can cancel, instead of holding the call open."),
+      confirms: z
+        .boolean()
+        .default(false)
+        .describe("Asks the user to confirm before a write: an input_required round trip (2026-07-28) or an elicitation (earlier)."),
+      sampling: z.boolean().default(false).describe("Calls back into the client's model (sampling/createMessage). Deprecated in 2026-07-28."),
       critical,
     }),
     short: { "call-timeout": "timeout", "tool-count": "tools" },

@@ -5,12 +5,12 @@
 {"t":"group","id":"partners","name":"Repair partners"}
 {"t":"group","id":"specialists","name":"Specialist agents"}
 {"t":"el","id":"claims-desk","kind":"agents.agent","name":"Claims desk router","group":"desk","props":{"critical":true,"instances":3,"latency-budget":"45s","pattern":"router","runtime":"nat"}}
-{"t":"el","id":"claims-mcp","kind":"agents.mcp_server","name":"Claims MCP server","group":"claims-platform","props":{"call-timeout":"10s","effect":"write","tool-count":12,"transport":"streamable-http","url":"https://claims.ohmstead.internal/mcp"}}
+{"t":"el","id":"claims-mcp","kind":"agents.mcp_server","name":"Claims MCP server","group":"claims-platform","props":{"call-timeout":"10s","effect":"write","instances":3,"spec":"2025-11-25","tool-count":12,"transport":"streamable-http","url":"https://claims.ohmstead.internal/mcp"}}
 {"t":"el","id":"claims-oauth","kind":"agents.auth","name":"Claims OAuth client","group":"ai-platform","props":{"type":"oauth2"}}
 {"t":"el","id":"coverage-check","kind":"agents.agent","name":"Coverage check","group":"specialists","props":{"pattern":"reasoning","runtime":"nat"}}
 {"t":"el","id":"customer-memory","kind":"agents.memory","name":"Customer memory (Zep)","group":"ai-platform","props":{"pii":true,"provider":"zep","replicas":3,"retention":"90d","scope":"user","timeout":"500ms"}}
 {"t":"el","id":"desk-notes","kind":"agents.memory","name":"Desk notes (Redis)","group":"ai-platform","props":{"provider":"redis","scope":"global","timeout":"200ms"}}
-{"t":"el","id":"intake","kind":"agents.agent","name":"Claim intake","group":"specialists","props":{"max-history":10,"max-tool-calls":6,"pattern":"react","runtime":"nat"}}
+{"t":"el","id":"intake","kind":"agents.agent","name":"Claim intake","group":"specialists","props":{"max-history":10,"max-tool-calls":6,"mcp-spec":"2026-07-28","pattern":"react","runtime":"nat"}}
 {"t":"el","id":"issue-refund","kind":"agents.tool","name":"issue refund","group":"claims-platform","props":{"effect":"irreversible","impl":"POST /refunds","timeout":"5s"}}
 {"t":"el","id":"judge","kind":"agents.llm","name":"Judge model","group":"ai-platform","props":{"provider":"anthropic","timeout":"60s"}}
 {"t":"el","id":"nemotron","kind":"agents.llm","name":"Nemotron (NIM)","group":"ai-platform","props":{"backoff":"exponential","fallback":"smaller Nemotron on the same NIM","model":"nemotron-super","provider":"nim","retries":2,"timeout":"30s"}}

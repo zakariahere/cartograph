@@ -123,3 +123,42 @@ describe("agents.over-budget", () => {
     expect(fired(slow, "agents.over-budget")[0]).toMatchObject({ severity: "info", message: expect.stringMatching(/x has no timeout/) });
   });
 });
+
+describe("MCP 2026-07-28 (stateless) and earlier revisions", () => {
+  const srv = (props: Record<string, string | number | boolean> = {}) => put("crm", "mcp_server", { transport: "stdio", ...props });
+
+  it("agents.mcp-version: a client on the stateless revision cannot reach a server that only does the handshake", () => {
+    const model = m(...react("a", { "mcp-spec": "2026-07-28" }), srv({ spec: "2025-11-25" }), link("a", "uses_tool", "crm"));
+    expect(fired(model, "agents.mcp-version")).toMatchObject([{ severity: "error", subjects: ["crm", "a"], message: expect.stringMatching(/initialize handshake/) }]);
+    const both = applyOp(model, { op: "set", id: "crm", key: "spec", value: "2025-11-25,2026-07-28" });
+    expect(fired(both, "agents.mcp-version")).toEqual([]);
+  });
+
+  it("refuses a revision that does not exist", () => {
+    expect(() => m(srv({ spec: "2.0" }))).toThrow(/MCP revisions/);
+  });
+
+  it("agents.mcp-sessions: sessions behind a load balancer need sticky routing, until the server is stateless", () => {
+    const old = m(put("crm", "mcp_server", { url: "https://crm.example", spec: "2025-11-25", instances: 3 }));
+    expect(fired(old, "agents.mcp-sessions")).toMatchObject([{ severity: "warn", message: expect.stringMatching(/loses its Mcp-Session-Id/) }]);
+    expect(fired(applyOp(old, { op: "set", id: "crm", key: "spec", value: "2026-07-28" }), "agents.mcp-sessions")).toEqual([]);
+    expect(fired(applyOp(old, { op: "set", id: "crm", key: "sticky", value: true }), "agents.mcp-sessions")).toEqual([]);
+  });
+
+  it("agents.mcp-deprecated: HTTP+SSE, and sampling on 2026-07-28", () => {
+    const model = m(put("crm", "mcp_server", { transport: "sse", spec: "2026-07-28", sampling: true }));
+    expect(fired(model, "agents.mcp-deprecated").map((f) => f.message)).toEqual([expect.stringMatching(/HTTP\+SSE/), expect.stringMatching(/sampling, deprecated in 2026-07-28/)]);
+  });
+
+  it("agents.mcp-long-call: a call longer than a minute should be a task", () => {
+    const model = m(srv({ spec: "2026-07-28", "call-timeout": "5m" }));
+    expect(fired(model, "agents.mcp-long-call")[0]!.message).toMatch(/5m: a dropped stream loses it \(2026-07-28 has no stream resumability\)/);
+    expect(fired(applyOp(model, { op: "set", id: "crm", key: "tasks", value: true }), "agents.mcp-long-call")).toEqual([]);
+  });
+
+  it("an MCP server that confirms each write counts as the approval for an irreversible tool", () => {
+    const model = m(...react("a"), srv({ effect: "irreversible" }), link("a", "uses_tool", "crm"));
+    expect(fired(model, "agents.irreversible-needs-approval")).toHaveLength(1);
+    expect(fired(applyOp(model, { op: "set", id: "crm", key: "confirms", value: true }), "agents.irreversible-needs-approval")).toEqual([]);
+  });
+});

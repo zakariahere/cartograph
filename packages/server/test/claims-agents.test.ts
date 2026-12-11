@@ -39,6 +39,8 @@ describe("claims-desk agents example (docs/architecture/claims-agents.cg.jsonl)"
     for (const line of [
       "E agents.irreversible-needs-approval payout,issue-refund",
       "E agents.memory-scope desk-notes,intake",
+      "E agents.mcp-version claims-mcp,intake",
+      "W agents.mcp-sessions claims-mcp",
       "E agents.remote-no-auth repair-partner,repair-quote",
       "E agents.unbounded-loop payout",
       "W agents.oauth-pkce claims-oauth",
