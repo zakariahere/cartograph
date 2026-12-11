@@ -63,7 +63,14 @@ under that name.
 
 For one run, the environment overrides the file: `CARTOGRAPH_ASSISTANT_PROVIDER`,
 `CARTOGRAPH_ASSISTANT_MODEL`, `CARTOGRAPH_ASSISTANT_EFFORT`, `CARTOGRAPH_ASSISTANT_BASE_URL`, and
-`CARTOGRAPH_ASSISTANT_API_KEY` for a server that wants a Bearer token.
+`CARTOGRAPH_ASSISTANT_API_KEY` for a server that wants a Bearer token. The key is only sent to a
+`CARTOGRAPH_ASSISTANT_BASE_URL` set in the same environment, never to the file's URL or the default.
+
+With llama.cpp's `llama-server` already running a model:
+
+```powershell
+$env:CARTOGRAPH_ASSISTANT_PROVIDER='openai'; $env:CARTOGRAPH_ASSISTANT_BASE_URL='http://127.0.0.1:8085/v1'; $env:CARTOGRAPH_ASSISTANT_MODEL='qwen4-35b-a3b'; npm run view
+```
 
 `npm run demo:local` (after `npm run build`) plays the scripted session through this plugin, with
 arguments streamed in fragments; add `-- --whole` to see Ollama's whole-call behaviour.
@@ -82,12 +89,31 @@ tools, so each model id is matched to a profile (`packages/provider-openai/src/p
 
 Every profile adds a few lines of tool discipline to the system prompt (one JSON object that fits
 the schema, one call per step, never a call written as text). `contextWindow`, `maxTokens`,
-`temperature` and `label` can be overridden in the `assistant` block. `effort` goes out as
-`reasoning_effort`, which thinking models read and others ignore.
+`temperature` and `label` can be overridden in the `assistant` block.
+
+- **Effort** goes out as `reasoning_effort`, at the levels the model's chat template knows. Qwen4's
+  knows `low`, `high` and `xhigh` and refuses `medium` and `max`, so its profile maps `medium` to
+  `high` and `max` to `xhigh`. A server that refuses the field anyway is asked again without it.
+- **Reasoning is kept** across a tool loop for Qwen4, whose template preserves it: each tool call
+  goes back with the thinking that led to it (`reasoning_content`).
+- **The served context wins.** llama-server reports the context it was started with (`meta.n_ctx`
+  on `/models`); when that is smaller than the profile's, the output budget and the "start a new
+  chat" check use it.
 
 Qwen4-35B-A3B is a mixture of experts with about 3B parameters active per token, so on a
 unified-memory machine it answers several times faster than the dense Qwen3.8-27B. The dense one
 is the one to try when long `model_upsert` calls come back malformed.
+
+### First real run
+
+Qwen4-35B-A3B (Unsloth UD-Q6_K_XL, 128K context) on llama-server, on a Strix Halo box (Radeon
+8060S, 96 GB unified), asked to add a refunds flow with a dead-letter path to the shop example:
+2 minutes, 17 tool calls. It read first (outline, the payment service, the payments topic, the
+billing DLQ it then copied), wrote the group, service, topic, consumer group and DLQ in one
+`model_upsert` that redrew about 80 times while streaming, linked them, validated, graded the flow
+and pointed at it. Four calls were rejected by the schemas and it corrected each from the error
+text; that is what the strict checks are for. llama-server reported 94% of the prompt tokens as
+cached, so follow-ups stay cheap even locally.
 
 ### Decisions
 

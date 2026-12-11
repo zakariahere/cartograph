@@ -210,7 +210,9 @@ export class Registry {
     const { own, facets } = splitProps(props);
     const errs: string[] = [];
     if (schema) errs.push(...this.checkProps(id, schema, own));
-    else if (Object.keys(own).length > 0) errs.push(`${id}: ${kind} takes no props`);
+    // say what to drop, and that facets stay: a model reading "no props" literally stops putting the facets back
+    else if (Object.keys(own).length > 0)
+      errs.push(`${id}: ${kind} takes no props of its own; drop ${Object.keys(own).join(", ")} (namespaced facet props such as reliability:… are still allowed)`);
     const byAddon = new Map<string, Record<string, Value>>();
     for (const [k, v] of Object.entries(facets)) {
       const f = splitFacetKey(k)!;

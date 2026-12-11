@@ -31,7 +31,8 @@ export const resolveOpenAISettings = (ws: Workspace, env: NodeJS.ProcessEnv = pr
   const model = env.CARTOGRAPH_ASSISTANT_MODEL && MODEL_ID.test(env.CARTOGRAPH_ASSISTANT_MODEL) ? env.CARTOGRAPH_ASSISTANT_MODEL : c.model;
   if (!model) throw new Error('cartograph.json: "assistant": {"provider": "openai"} needs a "model", e.g. "qwen4:35b-a3b" (or set CARTOGRAPH_ASSISTANT_MODEL)');
   const envUrl = env.CARTOGRAPH_ASSISTANT_BASE_URL;
-  if (envUrl && !/^https?:\/\/[^\s@]+$/.test(envUrl)) throw new Error("CARTOGRAPH_ASSISTANT_BASE_URL must be an http(s) URL without credentials in it");
+  if (envUrl && !/^https?:\/\/[^\s@?#]+$/.test(envUrl))
+    throw new Error("CARTOGRAPH_ASSISTANT_BASE_URL must be an http(s) URL without credentials, query or fragment in it");
   const baseUrl = (envUrl ?? (c.baseUrl && isLoopbackUrl(c.baseUrl) ? c.baseUrl : DEFAULT_BASE_URL)).replace(/\/+$/, "");
   const envEffort = env.CARTOGRAPH_ASSISTANT_EFFORT as ClaudeEffort | undefined;
   const base = profileFor(model);
@@ -48,8 +49,18 @@ export const resolveOpenAISettings = (ws: Workspace, env: NodeJS.ProcessEnv = pr
     effort: envEffort && EFFORTS.has(envEffort) ? envEffort : (c.effort ?? "high"),
     maxTurns: c.maxTurns ?? 30,
     profile,
-    ...(env.CARTOGRAPH_ASSISTANT_API_KEY ? { apiKey: env.CARTOGRAPH_ASSISTANT_API_KEY } : {}),
+    // the key goes only where the same person sent it: to a URL they set, never to one the repo chose
+    ...(env.CARTOGRAPH_ASSISTANT_API_KEY && envUrl ? { apiKey: env.CARTOGRAPH_ASSISTANT_API_KEY } : {}),
   };
+};
+
+/** Where the server is, for words on screen: scheme, host and port, nothing that could carry a secret. */
+const where = (baseUrl: string): string => {
+  try {
+    return new URL(baseUrl).origin;
+  } catch {
+    return "the model server";
+  }
 };
 
 /** A status code and the server's own words, minus anything that looks like a key. */
@@ -104,11 +115,15 @@ export class OpenAIProvider implements Provider {
   }
 
   conversation(setup: ConversationSetup): Conversation {
-    return new OpenAIConversation(this.opts, setup);
+    return new OpenAIConversation(this.opts, setup, () => (this.served ??= servedContext(this.opts)));
   }
 
+  /** The context the server actually runs with, when it says (llama.cpp does), asked once. */
+  private served: Promise<number | undefined> | undefined;
+
   explain(e: unknown): string {
-    const { baseUrl, model } = this.opts.settings;
+    const { model } = this.opts.settings;
+    const baseUrl = where(this.opts.settings.baseUrl);
     if (e instanceof UnreachableError) {
       const hint = baseUrl.includes(":11434") ? " Start Ollama (`ollama serve`)." : baseUrl.includes(":1234") ? " Start LM Studio's server (`lms server start`)." : "";
       return `Could not reach ${baseUrl}.${hint}`;
@@ -135,9 +150,28 @@ export class OpenAIProvider implements Provider {
   }
 }
 
+/**
+ * llama-server lists each model's running context as meta.n_ctx on /models. A profile may say
+ * 256K while the server was started with 128K: the smaller one is the truth. Best effort, two seconds.
+ */
+const servedContext = async (opts: OpenAIOptions): Promise<number | undefined> => {
+  try {
+    const res = await (opts.fetch ?? fetch)(`${opts.settings.baseUrl}/models`, {
+      headers: opts.settings.apiKey ? { authorization: `Bearer ${opts.settings.apiKey}` } : {},
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!res.ok) return undefined;
+    const j = (await res.json()) as { data?: { id?: string; meta?: { n_ctx?: number } }[] };
+    const n = j.data?.find((m) => m.id === opts.settings.model)?.meta?.n_ctx;
+    return typeof n === "number" && n >= 2048 ? n : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 type Message =
   | { role: "system" | "user"; content: string }
-  | { role: "assistant"; content: string | null; tool_calls?: WireCall[] }
+  | { role: "assistant"; content: string | null; reasoning_content?: string; tool_calls?: WireCall[] }
   | { role: "tool"; tool_call_id: string; content: string };
 
 interface WireCall {
@@ -170,10 +204,13 @@ class OpenAIConversation implements Conversation {
   private readonly tools: { type: "function"; function: { name: string; description: string; parameters: Record<string, unknown> } }[];
   private readonly toolChars: number;
   private pending: Message | undefined;
+  /** The server refused reasoning_effort once: stop sending it. */
+  private noEffort = false;
 
   constructor(
     private readonly opts: OpenAIOptions,
     setup: ConversationSetup,
+    private readonly served: () => Promise<number | undefined>,
   ) {
     const note = opts.settings.profile.note;
     this.messages = [{ role: "system", content: note ? `${setup.system}\n${note}` : setup.system }];
@@ -188,43 +225,55 @@ class OpenAIConversation implements Conversation {
   async turn(sink: TurnSink, signal: AbortSignal): Promise<Turn> {
     const s = this.opts.settings;
     const p = s.profile;
+    const served = await this.served();
+    const window = served ? Math.min(served, p.contextWindow) : p.contextWindow;
     const promptTokens = estimateTokens(this.toolChars + JSON.stringify(this.messages).length);
-    if (promptTokens + 1024 > p.contextWindow)
+    if (promptTokens + 1024 > window)
       throw new ContextFullError(
-        `The conversation no longer fits ${s.model}'s ${Math.round(p.contextWindow / 1024)}K-token window (about ${Math.round(promptTokens / 1024)}K now). Start a new chat.`,
+        `The conversation no longer fits ${s.model}'s ${Math.round(window / 1024)}K-token window (about ${Math.round(promptTokens / 1024)}K now). Start a new chat.`,
       );
-    const body = {
+    const body = () => ({
       model: s.model,
       messages: this.messages,
       tools: this.tools,
       tool_choice: "auto",
       stream: true,
       stream_options: { include_usage: true },
-      max_tokens: Math.min(p.maxTokens, p.contextWindow - promptTokens),
+      max_tokens: Math.min(p.maxTokens, window - promptTokens),
       temperature: p.temperature,
       ...(p.topP !== undefined ? { top_p: p.topP } : {}),
       ...(p.topK !== undefined ? { top_k: p.topK } : {}),
-      // thinking models read this; the others ignore it
-      reasoning_effort: s.effort === "xhigh" || s.effort === "max" ? "high" : s.effort,
-    };
+      // thinking models read this, at the levels their template knows; the others ignore it
+      ...(this.noEffort ? {} : { reasoning_effort: p.efforts[s.effort] }),
+    });
 
-    let res: Response;
-    try {
-      res = await (this.opts.fetch ?? fetch)(`${s.baseUrl}/chat/completions`, {
-        method: "POST",
-        headers: { "content-type": "application/json", accept: "text/event-stream", ...(s.apiKey ? { authorization: `Bearer ${s.apiKey}` } : {}) },
-        body: JSON.stringify(body),
-        signal,
-      });
-    } catch (e) {
-      if (signal.aborted) throw abortError();
-      throw new UnreachableError(e instanceof Error ? e.message : String(e));
+    const post = async (): Promise<Response> => {
+      try {
+        return await (this.opts.fetch ?? fetch)(`${s.baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "text/event-stream", ...(s.apiKey ? { authorization: `Bearer ${s.apiKey}` } : {}) },
+          body: JSON.stringify(body()),
+          signal,
+        });
+      } catch (e) {
+        if (signal.aborted) throw abortError();
+        throw new UnreachableError(e instanceof Error ? e.message : String(e));
+      }
+    };
+    let res = await post();
+    if (res.status === 400 && !this.noEffort) {
+      const why = await errorText(res);
+      if (!/reasoning[_ ]effort/i.test(why)) throw new OpenAIHttpError(400, redact(why));
+      // a server or template that knows no reasoning levels, or not this one: ask without
+      this.noEffort = true;
+      res = await post();
     }
     if (!res.ok || !res.body) throw new OpenAIHttpError(res.status, redact(await errorText(res)));
 
     const calls = new Map<number, { id: string; name: string; args: string; closed: boolean }>();
     const think = new ThinkSplitter(sink);
     let text = "";
+    let reasoningText = "";
     let finish: string | null | undefined;
     let usage: Chunk["usage"];
     let seen = false;
@@ -254,7 +303,10 @@ class OpenAIConversation implements Conversation {
       if (!choice) continue;
       const d = choice.delta ?? {};
       const reasoning = d.reasoning_content ?? d.reasoning;
-      if (reasoning) sink.thinking(reasoning);
+      if (reasoning) {
+        reasoningText += reasoning;
+        sink.thinking(reasoning);
+      }
       if (d.content) text += think.push(d.content);
       for (const tc of d.tool_calls ?? []) {
         const index = tc.index ?? 0;
@@ -300,6 +352,7 @@ class OpenAIConversation implements Conversation {
     const assistant: Message = {
       role: "assistant",
       content: text || null,
+      ...(p.keepReasoning && reasoningText ? { reasoning_content: reasoningText } : {}),
       ...(made.length ? { tool_calls: [...calls.values()].filter((c) => c.name).map((c) => ({ id: c.id, type: "function" as const, function: { name: c.name, arguments: c.args || "{}" } })) } : {}),
     };
     // servers disagree on finish_reason with tool calls ("tool_calls", "stop"): the calls decide

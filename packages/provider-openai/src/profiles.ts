@@ -1,3 +1,5 @@
+import type { ClaudeEffort } from "@cartograph/core";
+
 /**
  * What differs from one local model to the next, kept out of the loop: how much it can read, how
  * much it may write, how it likes to be sampled, and what it needs to hear to call tools well.
@@ -20,7 +22,17 @@ export interface ModelProfile {
   readonly topK?: number;
   /** Added to the system prompt. Smaller models call tools more reliably with the rules spelled out. */
   readonly note?: string;
+  /** Cartograph's effort as this model's `reasoning_effort`. Chat templates accept different levels, and reject the rest. */
+  readonly efforts: Readonly<Record<ClaudeEffort, string>>;
+  /**
+   * Send the model's own reasoning back with its tool calls. Templates that preserve reasoning
+   * between calls (Qwen4) keep their train of thought across a long tool loop; others drop it anyway.
+   */
+  readonly keepReasoning?: boolean;
 }
+
+/** What OpenAI's API accepts. */
+const OPENAI_EFFORTS = { low: "low", medium: "medium", high: "high", xhigh: "high", max: "high" } as const;
 
 const TOOL_DISCIPLINE = [
   "",
@@ -43,6 +55,9 @@ export const PROFILES: readonly ModelProfile[] = [
     maxTokens: 32_768,
     ...QWEN_SAMPLING,
     note: TOOL_DISCIPLINE,
+    // Qwen4's template knows low, high and xhigh, and refuses medium and max
+    efforts: { low: "low", medium: "high", high: "high", xhigh: "xhigh", max: "xhigh" },
+    keepReasoning: true,
   },
   {
     // Qwen3.8-27B: dense, slower per token than the A3B, often steadier with long tool arguments
@@ -53,9 +68,10 @@ export const PROFILES: readonly ModelProfile[] = [
     maxTokens: 32_768,
     ...QWEN_SAMPLING,
     note: TOOL_DISCIPLINE,
+    efforts: OPENAI_EFFORTS,
   },
-  { family: "qwen", match: /qwen/i, label: "Qwen", contextWindow: 131_072, maxTokens: 16_384, ...QWEN_SAMPLING, note: TOOL_DISCIPLINE },
-  { family: "generic", match: /[\s\S]*/, label: "Assistant", contextWindow: 32_768, maxTokens: 8_192, temperature: 0.3, note: TOOL_DISCIPLINE },
+  { family: "qwen", match: /qwen/i, label: "Qwen", contextWindow: 131_072, maxTokens: 16_384, ...QWEN_SAMPLING, note: TOOL_DISCIPLINE, efforts: OPENAI_EFFORTS },
+  { family: "generic", match: /[\s\S]*/, label: "Assistant", contextWindow: 32_768, maxTokens: 8_192, temperature: 0.3, note: TOOL_DISCIPLINE, efforts: OPENAI_EFFORTS },
 ];
 
 export const profileFor = (model: string): ModelProfile => PROFILES.find((p) => p.match.test(model)) ?? PROFILES[PROFILES.length - 1]!;

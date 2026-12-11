@@ -31,8 +31,10 @@ const wholeCall = (index: number, id: string, name: string, input: unknown): Chu
 ];
 const end = (finish: string, prompt = 30_000, out = 50): Chunk[] => [delta({}, finish), { choices: [], usage: { prompt_tokens: prompt, completion_tokens: out } }];
 
-const recorded = (turns: Chunk[][], seen: { url: string; body: Record<string, unknown>; headers: Headers }[] = []) =>
+const recorded = (turns: Chunk[][], seen: { url: string; body: Record<string, unknown>; headers: Headers }[] = [], nCtx?: number) =>
   (async (url: string, init: RequestInit) => {
+    if (url.endsWith("/models"))
+      return nCtx ? Response.json({ object: "list", data: [{ id: "qwen4:35b-a3b", meta: { n_ctx: nCtx } }] }) : new Response("not here", { status: 404 });
     seen.push({ url, body: JSON.parse(String(init.body)), headers: new Headers(init.headers) });
     const turn = turns.shift();
     if (!turn) return new Response(JSON.stringify({ error: { message: "no more turns" } }), { status: 400 });
@@ -56,7 +58,7 @@ const SETTINGS: OpenAISettings = {
   profile: profileFor("qwen4:35b-a3b"),
 };
 
-const setup = async (turns: Chunk[][], settings: Partial<OpenAISettings> = {}) => {
+const setup = async (turns: Chunk[][], settings: Partial<OpenAISettings> = {}, nCtx?: number) => {
   const root = tmpRoot();
   mkdirSync(join(root, "docs/architecture"), { recursive: true });
   copyFileSync(FIXTURE, join(root, "docs/architecture/shop.cg.jsonl"));
@@ -66,7 +68,7 @@ const setup = async (turns: Chunk[][], settings: Partial<OpenAISettings> = {}) =
   await ws.load("shop");
   const events: ClaudeEvent[] = [];
   const seen: { url: string; body: Record<string, unknown>; headers: Headers }[] = [];
-  const provider = new OpenAIProvider({ settings: { ...SETTINGS, ...settings }, fetch: recorded(turns, seen) });
+  const provider = new OpenAIProvider({ settings: { ...SETTINGS, ...settings }, fetch: recorded(turns, seen, nCtx) });
   const assistant = new Assistant({
     workspace: ws,
     tools: [...coreTools, ...commentTools, ...ws.registry.tools],
@@ -199,8 +201,8 @@ describe("an OpenAI-compatible model in the room", () => {
     let calls = 0;
     const down = new OpenAIProvider({
       settings: SETTINGS,
-      fetch: (async () => {
-        calls++;
+      fetch: (async (url: string) => {
+        if (!url.endsWith("/models")) calls++;
         throw new TypeError("fetch failed");
       }) as unknown as typeof fetch,
     });
@@ -210,6 +212,44 @@ describe("an OpenAI-compatible model in the room", () => {
     await b.idle();
     expect(events2.at(-1)).toMatchObject({ outcome: "failed", message: expect.stringContaining("ollama serve") });
     expect(calls).toBe(1);
+  });
+
+  it("sends Qwen4's reasoning back with its calls, at the effort levels its template knows", async () => {
+    const { assistant, seen } = await setup([[...reason("Read first."), ...call(0, "c1", "model_outline", { model: "shop" }), ...end("tool_calls")], [...say("ok"), ...end("stop")]], {
+      effort: "medium",
+    });
+    assistant.ask("Zak", { prompt: "x", model: "shop" });
+    await assistant.idle();
+    expect(seen[0]!.body.reasoning_effort).toBe("high");
+    const sent = (seen[1]!.body.messages as Record<string, unknown>[]).find((m) => m.role === "assistant");
+    expect(sent).toMatchObject({ reasoning_content: "Read first.", tool_calls: [{ id: "c1" }] });
+  });
+
+  it("asks again without reasoning_effort when the server refuses the level", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    let n = 0;
+    const provider = new OpenAIProvider({
+      settings: { ...SETTINGS, effort: "max", profile: profileFor("llama4:scout") },
+      fetch: (async (url: string, init: RequestInit) => {
+        if (url.endsWith("/models")) return new Response("", { status: 404 });
+        bodies.push(JSON.parse(String(init.body)));
+        if (n++ === 0) return Response.json({ error: { message: "reasoning_effort 'high' is not supported by this template" } }, { status: 400 });
+        return new Response(`data: ${JSON.stringify(delta({ content: "hi" }, "stop"))}\n\ndata: [DONE]\n\n`, { status: 200, headers: { "content-type": "text/event-stream" } });
+      }) as unknown as typeof fetch,
+    });
+    const events: ClaudeEvent[] = [];
+    const a = new Assistant({ workspace: await Workspace.open(tmpRoot(), []), tools: coreTools, instructions: "", author: "qwen", provider, emit: (e) => events.push(e), presence: { publish: () => undefined } });
+    a.ask("Zak", { prompt: "x" });
+    await a.idle();
+    expect(bodies.map((b) => b.reasoning_effort)).toEqual(["high", undefined]);
+    expect(events.at(-1)).toMatchObject({ outcome: "done" });
+  });
+
+  it("takes the context the server actually runs with when it is smaller than the profile's", async () => {
+    const { assistant, seen } = await setup([[...say("ok"), ...end("stop")]], {}, 16_384);
+    assistant.ask("Zak", { prompt: "x", model: "shop" });
+    await assistant.idle();
+    expect(seen[0]!.body.max_tokens).toBeLessThan(16_384);
   });
 
   it("stops mid-stream when asked", async () => {
@@ -236,6 +276,9 @@ describe("settings", () => {
     expect(s.profile).toMatchObject({ family: "qwen3.8-27b", label: "Qwen", contextWindow: 65_536 });
     const e = resolveOpenAISettings(w, { CARTOGRAPH_ASSISTANT_MODEL: "qwen4:35b-a3b", CARTOGRAPH_ASSISTANT_BASE_URL: "https://llm.example.com/v1", CARTOGRAPH_ASSISTANT_API_KEY: "sk-xyz" });
     expect(e).toMatchObject({ model: "qwen4:35b-a3b", baseUrl: "https://llm.example.com/v1", apiKey: "sk-xyz" });
+    // a key only goes to a URL the same environment chose, never to the file's or the default
+    expect(resolveOpenAISettings(w, { CARTOGRAPH_ASSISTANT_API_KEY: "sk-xyz" }).apiKey).toBeUndefined();
+    expect(() => resolveOpenAISettings(w, { CARTOGRAPH_ASSISTANT_BASE_URL: "https://h/v1?token=abc" })).toThrow(/query/);
     expect(e.profile.family).toBe("qwen4-35b-a3b");
     expect(new OpenAIProvider({ settings: e }).credentials()).toBe("env");
   });
