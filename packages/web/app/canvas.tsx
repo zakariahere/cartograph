@@ -19,6 +19,7 @@ import { type CSSProperties, memo, useEffect, useMemo, useRef, useState } from "
 import type { BadgeView, ElementView, FindingView, KindInfo, ModelView, PeerState, Severity } from "../src/protocol.ts";
 import { CommentIcon, CursorLayer, LaserLayer } from "./collab.tsx";
 import { type Layout, NODE_H, NODE_W, type Point, badgesOf } from "./layout.ts";
+import type { Sketch } from "./sketch.ts";
 
 export type Selection = { type: "element" | "edge" | "group"; id: string } | null;
 
@@ -215,6 +216,10 @@ export interface CanvasProps {
   readonly onUserMove: () => void;
   /** Someone's view to mirror, while following them. */
   readonly follow?: { x: number; y: number; zoom: number };
+  /** What Claude is writing right now: drawn as sketches over the layout, names live. */
+  readonly sketch?: Sketch;
+  /** Pixels at the bottom of the stage that something floats over (Claude's conversation): fits stay above them. */
+  readonly insetBottom?: number;
 }
 
 export const Canvas = ({
@@ -238,7 +243,25 @@ export const Canvas = ({
   onView,
   onUserMove,
   follow,
+  sketch,
+  insetBottom = 0,
 }: CanvasProps) => {
+  // names and props type in without a relayout: the boxes read them from the sketch
+  const liveEls = useMemo(() => {
+    const m = new Map<string, ElementView>();
+    if (sketch) for (const e of sketch.model.elements) if (sketch.drawing.has(e.id) || sketch.touching.has(e.id)) m.set(e.id, e);
+    return m;
+  }, [sketch]);
+  const sketchClass = (id: string) =>
+    !sketch
+      ? ""
+      : [
+          sketch.drawing.has(id) ? "sketch" : "",
+          sketch.touching.has(id) ? "sketch-touch" : "",
+          sketch.doomed.has(id) ? "doomed" : "",
+          sketch.failed.has(id) ? "sketch-failed" : "",
+          sketch.at === id ? "sketch-at" : "",
+        ].join(" ");
   const findingsBy = useMemo(() => {
     const m = new Map<string, FindingView[]>();
     for (const f of model.findings) {
@@ -281,7 +304,7 @@ export const Canvas = ({
         data: { id: g.id, name: g.name, depth: g.depth, ghost: g.ghost, count: model.elements.filter((e) => e.group === g.id).length, marks: marks.get(g.id) ?? [], pins: pins.get(g.id) ?? 0 },
         selectable: true,
         draggable: false,
-        className: [g.ghost ? "ghost" : "", selection?.type === "group" && selection.id === g.id ? "is-selected" : "", pointed.has(g.id) ? "pointed" : ""].join(" "),
+        className: [g.ghost ? "ghost" : "", selection?.type === "group" && selection.id === g.id ? "is-selected" : "", pointed.has(g.id) ? "pointed" : "", sketchClass(g.id)].join(" "),
         zIndex: g.depth,
       }));
     const els: ElementNode[] = layout.elements.map((p) => {
@@ -294,7 +317,7 @@ export const Canvas = ({
         width: NODE_W,
         height: NODE_H,
         data: {
-          el: p.el,
+          el: liveEls.get(p.el.id) ?? p.el,
           ...(model.kinds[p.el.kind] ? { kind: model.kinds[p.el.kind]! } : {}),
           findings: findingsBy.get(p.el.id) ?? [],
           badges: badgesOf(model, p.el.id),
@@ -304,12 +327,12 @@ export const Canvas = ({
         },
         draggable: false,
         selected: selection?.type === "element" && selection.id === p.el.id,
-        className: [p.ghost ? "ghost" : "", dim ? "dim" : "", flashing.has(p.el.id) ? "flash" : "", pointed.has(p.el.id) ? "pointed" : ""].join(" "),
+        className: [p.ghost ? "ghost" : "", dim ? "dim" : "", flashing.has(p.el.id) ? "flash" : "", pointed.has(p.el.id) ? "pointed" : "", sketchClass(p.el.id)].join(" "),
         zIndex: 10,
       };
     });
     return [...groups, ...els];
-  }, [layout, model, findingsBy, selection, focus, flashing, pointed, marks, pins]);
+  }, [layout, model, findingsBy, selection, focus, flashing, pointed, marks, pins, liveEls, sketch]);
 
   const edges = useMemo<FlowEdge[]>(
     () =>
@@ -324,11 +347,11 @@ export const Canvas = ({
           data: { points: e.points, label: e.label, ...(e.labelAt ? { labelAt: e.labelAt } : {}), badges: e.badges, dashed: e.dashed, ghost: e.ghost, dim: !!dim },
           selected: selection?.type === "edge" && selection.id === e.edge.id,
           markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
-          className: [e.ghost ? "ghost" : "", dim ? "dim" : "", lit ? "lit" : "", flashing.has(e.edge.id) ? "flash" : "", pointed.has(e.edge.id) ? "pointed" : ""].join(" "),
+          className: [e.ghost ? "ghost" : "", dim ? "dim" : "", lit ? "lit" : "", flashing.has(e.edge.id) ? "flash" : "", pointed.has(e.edge.id) ? "pointed" : "", sketchClass(e.edge.id)].join(" "),
           zIndex: 5,
         };
       }),
-    [layout, selection, focus, flashing, pointed],
+    [layout, selection, focus, flashing, pointed, sketch],
   );
 
   const flow = useReactFlow();
@@ -356,22 +379,30 @@ export const Canvas = ({
   boxesRef.current = boxes;
   const size = useRef({ w: layout.width, h: layout.height });
   size.current = { w: layout.width, h: layout.height };
+  const inset = useRef(insetBottom);
+  inset.current = insetBottom;
 
   useEffect(() => {
     if (!ready) return;
     const picked = fitRequest.ids.map((id) => boxesRef.current.get(id)).filter((b) => b !== undefined);
+    // a few boxes never fill the screen: at least this much of the map stays around them
+    const MIN_W = 760;
+    const MIN_H = 460;
     const rect = picked.length
       ? (() => {
-          const x = Math.min(...picked.map((b) => b.x));
-          const y = Math.min(...picked.map((b) => b.y));
-          return { x, y, width: Math.max(...picked.map((b) => b.x + b.w)) - x, height: Math.max(...picked.map((b) => b.y + b.h)) - y };
+          const x0 = Math.min(...picked.map((b) => b.x));
+          const y0 = Math.min(...picked.map((b) => b.y));
+          const w = Math.max(...picked.map((b) => b.x + b.w)) - x0;
+          const h = Math.max(...picked.map((b) => b.y + b.h)) - y0;
+          const width = Math.max(w + 320, MIN_W);
+          const height = Math.max(h + 320, MIN_H);
+          return { x: x0 + w / 2 - width / 2, y: y0 + h / 2 - height / 2, width, height };
         })()
-      : { x: 0, y: 0, width: size.current.w, height: size.current.h };
-    const pad = picked.length ? 160 : 24;
-    void flow.fitBounds(
-      { x: rect.x - pad, y: rect.y - pad, width: rect.width + 2 * pad, height: rect.height + 2 * pad },
-      { duration: 450 },
-    );
+      : { x: -24, y: -24, width: size.current.w + 48, height: size.current.h + 48 };
+    // keep what is fitted above whatever floats over the bottom of the stage
+    const stageH = wrap.current?.clientHeight ?? 0;
+    const covered = stageH > 0 ? Math.min(0.6, inset.current / stageH) : 0;
+    void flow.fitBounds({ ...rect, height: rect.height / (1 - covered) }, { duration: 450 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, fitRequest.n]);
 
@@ -394,7 +425,7 @@ export const Canvas = ({
   return (
     <div
       ref={wrap}
-      className={`cg-flow${laser ? " is-laser" : ""}`}
+      className={`cg-flow${laser ? " is-laser" : ""}${sketch && (sketch.drawing.size || sketch.touching.size || sketch.doomed.size) ? " is-sketching" : ""}`}
       onPointerMove={(e) => {
         const p = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
         onPointer(p);

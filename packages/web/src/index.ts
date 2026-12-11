@@ -3,13 +3,13 @@ import { type FSWatcher, watch } from "node:fs";
 import { COMMENTS_EXT, ParseError, SNAPSHOT_EXT, type ToolSpec, type Workspace, OpError } from "@cartograph/core";
 import { z } from "zod";
 import { Hub } from "./hub.ts";
-import { type WebServer, startWebServer } from "./http.ts";
+import { type AssistantPort, type WebServer, startWebServer } from "./http.ts";
 import { closeRoom, openRoom } from "./room.ts";
 import { activity } from "./viewmodel.ts";
 
 export { Hub } from "./hub.ts";
 export { RelayChannel, agentPresence, findRoom, roomPath, type RoomInfo } from "./room.ts";
-export { startWebServer, type WebServer } from "./http.ts";
+export { startWebServer, type AssistantPort, type WebServer } from "./http.ts";
 export { activity, toModelView } from "./viewmodel.ts";
 export type * from "./protocol.ts";
 
@@ -27,6 +27,8 @@ export interface LiveUiOptions {
   readonly advertise?: boolean;
   /** Names people cannot take: the agent's author name, beyond "claude", "import", "external". */
   readonly reservedNames?: readonly string[];
+  /** Claude in the room: the agent loop of packages/claude, wired at the composition root. */
+  readonly assistant?: AssistantPort;
 }
 
 export interface LiveUi extends WebServer {

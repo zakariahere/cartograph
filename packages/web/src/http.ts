@@ -8,7 +8,7 @@ import { extname, join, relative, resolve, isAbsolute } from "node:path";
 import { MAX_COMMENT, type Op, OpError, ParseError, type Workspace } from "@cartograph/core";
 import { z } from "zod";
 import { type Hub, LaserBatch, PeerPatch } from "./hub.ts";
-import type { WorkspaceInfo } from "./protocol.ts";
+import type { ClaudeAsk, ClaudeState, WorkspaceInfo } from "./protocol.ts";
 import { activity, toModelView } from "./viewmodel.ts";
 
 const TYPES: Record<string, string> = {
@@ -47,6 +47,24 @@ export interface WebOptions {
    * one only after it opened the join link carrying this token.
    */
   readonly lan?: { readonly token: string };
+  /** Claude in the room, when this process runs its own agent loop (packages/claude). */
+  readonly assistant?: AssistantPort;
+}
+
+/**
+ * The web view's side of Claude in the room: the agent loop itself lives in packages/claude and
+ * is wired at the composition root, so this package never depends on the Claude API.
+ * Its events reach the browsers through the hub, as `claude` server events.
+ */
+export interface AssistantPort {
+  /** `canAsk`: whether the browser asking may start runs. */
+  state(canAsk: boolean): ClaudeState;
+  /** Starts a run for `by`, or says why not (busy, empty prompt). */
+  ask(by: string, req: ClaudeAsk): { run: string } | { status: number; error: string };
+  /** Stops the run in progress. False when there was none. */
+  stop(): boolean;
+  /** Clears the conversation. Refused while a run is in progress. */
+  reset(): { ok: true } | { ok: false; error: string };
 }
 
 export interface WebServer {
@@ -165,6 +183,13 @@ const PageOps = z
 const NewComment = z.object({ text: z.string().min(1).max(MAX_COMMENT), on: z.string().min(1).max(200).optional() }).strict();
 const ReplyBody = z.object({ text: z.string().min(1).max(MAX_COMMENT) }).strict();
 const ResolveBody = z.object({ resolved: z.boolean() }).strict();
+const Ask = z
+  .object({
+    prompt: z.string().trim().min(1).max(8000),
+    model: z.string().min(1).max(200).optional(),
+    selection: z.array(z.string().min(1).max(200)).max(50).optional(),
+  })
+  .strict();
 const Relay = z.discriminatedUnion("type", [
   z.object({ type: z.literal("state"), peer: z.string().regex(/^agent:[\w.-]{1,60}$/), state: z.object({ name: z.string().min(1).max(40), color: z.string() }).passthrough() }),
   z.object({ type: z.literal("leave"), peer: z.string().regex(/^agent:[\w.-]{1,60}$/) }),
@@ -231,7 +256,20 @@ export const startWebServer = async (opts: WebOptions): Promise<WebServer> => {
     return { peer, name: hub.stateOf(peer)!.name };
   };
 
-  const get = async (res: ServerResponse, url: URL, parts: string[]) => {
+  /**
+   * Who may spend the host's API key: this machine only. A guest who came in through the LAN join
+   * link sees Claude work, and cannot start it.
+   */
+  const claudeFor = (req: IncomingMessage) => {
+    if (!opts.assistant) throw new HttpError(404, "Claude is not available in this view");
+    return { assistant: opts.assistant, canAsk: isLoopback(req) };
+  };
+
+  const get = async (req: IncomingMessage, res: ServerResponse, url: URL, parts: string[]) => {
+    if (parts[0] === "claude" && parts.length === 1) {
+      const { assistant, canAsk } = claudeFor(req);
+      return json(res, 200, assistant.state(canAsk));
+    }
     if (parts[0] === "events" && parts.length === 1) {
       const asked = url.searchParams.get("name") ?? undefined;
       const join = url.searchParams.has("join")
@@ -258,6 +296,20 @@ export const startWebServer = async (opts: WebOptions): Promise<WebServer> => {
   };
 
   const post = async (req: IncomingMessage, res: ServerResponse, parts: string[]) => {
+    if (parts[0] === "claude" && parts.length <= 2) {
+      const { assistant, canAsk } = claudeFor(req);
+      const { name } = who(req);
+      if (!canAsk) throw new HttpError(403, "only the machine that runs Cartograph can ask Claude here");
+      if (parts.length === 1) {
+        const r = assistant.ask(name, parse(Ask, await readJson(req)));
+        return "run" in r ? json(res, 202, r) : json(res, r.status, { error: r.error });
+      }
+      if (parts[1] === "stop") return json(res, 200, { stopped: assistant.stop() });
+      if (parts[1] === "reset") {
+        const r = assistant.reset();
+        return json(res, r.ok ? 200 : 409, r.ok ? { ok: true } : { error: r.error });
+      }
+    }
     if (parts[0] === "relay" && parts.length === 1) {
       // another Cartograph process on this workspace: a program, not a page
       if (!opts.roomToken || req.headers.origin !== undefined || !sameSecret((req.headers.authorization ?? "").replace(/^Bearer /, ""), opts.roomToken))
@@ -335,7 +387,7 @@ export const startWebServer = async (opts: WebOptions): Promise<WebServer> => {
       }
       const isApi = url.pathname === "/api" || url.pathname.startsWith("/api/");
       const parts = url.pathname.split("/").filter(Boolean).slice(1); // drop "api"
-      if (req.method === "GET" || req.method === "HEAD") return isApi ? await get(res, url, parts) : await staticFile(res, url.pathname);
+      if (req.method === "GET" || req.method === "HEAD") return isApi ? await get(req, res, url, parts) : await staticFile(res, url.pathname);
       if (req.method !== "POST" || !isApi) return json(res, 405, { error: "method not allowed" });
       // A page on another site may post to 127.0.0.1 with a form or a "simple" fetch. Asking for JSON
       // forces a CORS preflight, which this server never answers; the origin check covers the rest.

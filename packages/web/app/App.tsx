@@ -4,11 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ActivityEntry, ElementView, ModelView, PageOp, PeerState, Presence, ThreadView, WorkspaceInfo } from "../src/protocol.ts";
 import { api, useLive } from "./api.ts";
 import { Canvas, type Mark, type Selection } from "./canvas.tsx";
+import { ClaudeDock, claudeJustWrote, claudeStore, loadClaude, useClaude } from "./claude.tsx";
 import { Facepile, LaserIcon, NameDialog, isDetached } from "./collab.tsx";
 import { type Direction, type Layout, layoutFor, withoutLayers } from "./layout.ts";
 import { SignalPaths, ZBMonogram } from "./brand/identity.tsx";
 import { type CommentApi, type EditApi, Inspector, Overview, Sidebar, type Tab } from "./panels.tsx";
 import { type Identity, laserStore, loadIdentity, peerStore, room, saveIdentity, usePeerMeta } from "./presence.ts";
+import { type Sketch, liveCalls, noSketch, sketchOf } from "./sketch.ts";
 
 const AGENT_COLOR = "#315cfd";
 /** Authors in the log that are no one in the room: the first import, and edits made outside Cartograph. */
@@ -58,6 +60,8 @@ export const App = () => {
   const stageRef = useRef<HTMLElement>(null);
   const [now, setNow] = useState(Date.now());
   const searchRef = useRef<HTMLInputElement>(null);
+  const claudeRef = useRef<HTMLTextAreaElement>(null);
+  const [dockH, setDockH] = useState(0);
 
   // ---- the room
   const [me, setMe] = useState<Identity & { known?: boolean }>(loadIdentity);
@@ -81,6 +85,11 @@ export const App = () => {
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(t);
+  }, []);
+
+  // Claude's conversation so far: a page that opens mid-run sees it, and what it is drawing
+  useEffect(() => {
+    void loadClaude().catch(() => undefined);
   }, []);
 
   // workspace, then the model named in the URL or the first one
@@ -147,6 +156,18 @@ export const App = () => {
     if (!model) return model;
     return withoutLayers(overlaysOn ? model : { ...model, overlays: [] }, hidden);
   }, [model, overlaysOn, hidden]);
+  // what Claude is writing right now, drawn into the model: sketches, names typing in, arrows
+  const claude = useClaude();
+  const sketch = useMemo<Sketch | undefined>(() => {
+    if (!drawn || !model) return undefined;
+    const calls = liveCalls(claude.turns[claude.turns.length - 1], model.name, model.version, Date.now());
+    return calls.length ? sketchOf(drawn, calls) : noSketch(drawn);
+  }, [drawn, model, claude]);
+  const sketchRef = useRef(sketch);
+  sketchRef.current = sketch;
+  // the layout moves only when the structure does: a name typing in does not reflow the map
+  const layoutSource = useMemo(() => sketchRef.current?.model, [sketch?.sig, drawn]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const toggleLayer = (addon: string) =>
     setHidden((h) => {
       const next = new Set(h);
@@ -166,10 +187,10 @@ export const App = () => {
   // layout follows the model, the scope and the direction; the viewport refits only when those last two change
   const layoutKey = useRef("");
   useEffect(() => {
-    if (!model) return;
+    if (!model || !layoutSource) return;
     let live = true;
     const st = stageRef.current;
-    layoutFor(drawn!, scope, dir, { w: st?.clientWidth ?? 1000, h: st?.clientHeight ?? 700 })
+    layoutFor(layoutSource, scope, dir, { w: st?.clientWidth ?? 1000, h: st?.clientHeight ?? 700 })
       .then((l) => {
         if (!live) return;
         setLay(l);
@@ -184,7 +205,7 @@ export const App = () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, scope, dir, overlaysOn, hidden]);
+  }, [layoutSource, scope, dir]);
 
   const chooseDir = (d: Direction | "auto") => {
     if (d === "auto") localStorage.removeItem("cartograph.direction");
@@ -266,12 +287,16 @@ export const App = () => {
     {
       onChange: (e) => {
         setWs((w) => (w && !w.models.includes(e.model) ? { ...w, models: [...w.models, e.model].sort() } : w));
+        // the first model of a workspace, written while this page watched: open it
+        if (!name) setName(e.model);
         if (e.model !== name) return;
         setProblem(undefined);
         void reload(e.model);
         const people = new Set(Object.values(peerStore.meta()).filter((p) => !p.agent).map((p) => p.name));
         people.add(meRef.current.name);
-        const byAgent = e.entries.filter((x) => !SYSTEM_AUTHORS.has(x.author) && !people.has(x.author));
+        // what Claude wrote in this room was drawn as it was written: it just solidifies, no replay
+        const live = claudeJustWrote();
+        const byAgent = e.entries.filter((x) => !SYSTEM_AUTHORS.has(x.author) && !people.has(x.author) && !live);
         const rest = e.entries.filter((x) => !byAgent.includes(x));
         if (rest.length) flash(rest.flatMap((x) => x.touched), 2600);
         // oldest first: the replay follows the order Claude wrote in
@@ -286,7 +311,10 @@ export const App = () => {
       },
       onProblem: (e) => e.model === name && setProblem(e.message),
       onPresence,
-      onReconnect: () => name && void reload(name),
+      onReconnect: () => {
+        void loadClaude().catch(() => undefined);
+        if (name) void reload(name);
+      },
       onHello: (peer, token) => {
         room.joined(peer, token);
         sayWhoIAm();
@@ -296,6 +324,7 @@ export const App = () => {
         peerStore.reset(others);
       },
       onComments: (m) => m === name && void reloadComments(m),
+      onClaude: (e) => claudeStore.apply(e),
     },
     () => meRef.current,
   );
@@ -321,6 +350,9 @@ export const App = () => {
         searchRef.current?.focus();
       } else if (e.key.toLowerCase() === "l" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
         setLaser((l) => !l);
+      } else if (e.key.toLowerCase() === "c" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && claudeRef.current) {
+        e.preventDefault();
+        claudeRef.current.focus();
       } else if (e.key === "Escape") {
         if (typing) (e.target as HTMLInputElement).blur();
         setQuery("");
@@ -360,11 +392,25 @@ export const App = () => {
     }
   }, [target?.model, name, ws]);
   // an agent has no viewport: following it means keeping what it touches in view
+  // Claude's sketches enter the layout a moment after its selection names them: fit what is there
   const agentSel = target?.agent ? (target.selection ?? []).join(",") : "";
   useEffect(() => {
-    if (agentSel && target?.model === name) fit(agentSel.split(","));
+    if (!agentSel || target?.model !== name || !lay) return;
+    const placed = new Set([...lay.elements.map((p) => p.el.id), ...lay.groups.map((g) => g.id), ...lay.edges.map((e) => e.edge.id)]);
+    const ids = agentSel.split(",").filter((id) => placed.has(id));
+    if (ids.length) fit(ids);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agentSel]);
+  }, [agentSel, lay]);
+
+  /** This tab asked Claude something: follow it, so what it draws stays in view. Panning stops that. */
+  const followClaude = useCallback(() => {
+    const attempt = (n: number) => {
+      const agent = Object.entries(peerStore.peers()).find(([, p]) => p.agent && p.doing)?.[0];
+      if (agent) setFollowing(agent);
+      else if (n < 15) window.setTimeout(() => attempt(n + 1), 100);
+    };
+    attempt(0);
+  }, []);
   const followView = target && !target.agent && target.model === name && target.view ? target.view : undefined;
 
   // ---- what others have selected, and the open threads, drawn on the map
@@ -564,10 +610,12 @@ export const App = () => {
               </button>
             </div>
           )}
-          {model && lay && model.elements.length > 0 && (
+          {model && lay && sketch && sketch.model.elements.length > 0 && (
             <ReactFlowProvider>
               <Canvas
-                model={drawn!}
+                model={sketch.model}
+                sketch={sketch}
+                insetBottom={dockH}
                 {...(spot ? { spotlight: spot.ids } : {})}
                 layout={lay}
                 selection={selection}
@@ -596,12 +644,12 @@ export const App = () => {
               />
             </ReactFlowProvider>
           )}
-          {model && model.elements.length === 0 && (
+          {model && model.elements.length === 0 && !(sketch && sketch.model.elements.length > 0) && (
             <div className="cg-island" data-brand-theme="dark">
               <SignalPaths pulse="loop" />
               <div className="cg-island__text">
                 <h2>Nothing modelled yet</h2>
-                <p>Ask Claude to model your design, for example “model our order flow on Kafka”. Each element appears here the moment it is written.</p>
+                <p>Ask Claude below to model your design, for example “model our order flow on Kafka”. Each element appears here the moment it is written.</p>
               </div>
             </div>
           )}
@@ -654,6 +702,18 @@ export const App = () => {
                 </button>
               ))}
             </div>
+          )}
+          {ws && (
+            <ClaudeDock
+              ref={claudeRef}
+              {...(model ? { model } : {})}
+              {...(name ? { modelName: name } : {})}
+              selection={selectionIds}
+              me={me.name}
+              onGo={(id) => comments.go(id)}
+              onAsked={followClaude}
+              onHeight={setDockH}
+            />
           )}
           {scopeName && (
             <div className="cg-scope">

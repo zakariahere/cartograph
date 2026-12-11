@@ -18,7 +18,8 @@
     "view": "node dist/cartograph.mjs --root . --ui-only --open",
     "example": "node scripts/example.mjs",
     "demo": "node scripts/live-demo.mjs",
-    "dev": "node scripts/build.mjs --watch"
+    "dev": "node scripts/build.mjs --watch",
+    "demo:claude": "node scripts/claude-demo.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

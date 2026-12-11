@@ -141,7 +141,61 @@ export type ServerEvent =
   /** Second event of a joined stream: everyone already here. */
   | { type: "peers"; peers: Readonly<Record<string, PeerState>> }
   /** The comments of a model changed: fetch them again. */
-  | { type: "comments"; model: string };
+  | { type: "comments"; model: string }
+  /** Claude working in the room on someone's request, as it streams. */
+  | { type: "claude"; event: ClaudeEvent };
+
+// Claude in the room: the web app's own agent loop on the Claude API (packages/claude).
+
+export type ClaudeOutcome = "done" | "stopped" | "failed" | "refused" | "limit";
+
+/**
+ * One run is one request from one person: Claude's text, its thinking summaries and its tool calls
+ * as they stream. A call's input arrives many times while Claude writes it (`done` false), then
+ * once whole (`done` true), then its result.
+ */
+export type ClaudeEvent =
+  | { kind: "start"; run: string; by: string; prompt: string; model?: string; at: string }
+  | { kind: "text"; run: string; delta: string }
+  | { kind: "thinking"; run: string; delta: string }
+  | { kind: "call"; run: string; call: string; tool: string; input: unknown; done: boolean }
+  | { kind: "result"; run: string; call: string; ok: boolean; text: string }
+  | { kind: "end"; run: string; outcome: ClaudeOutcome; message?: string; usage?: ClaudeUsage }
+  /** The conversation was cleared: the next request starts fresh. */
+  | { kind: "reset" };
+
+export interface ClaudeUsage {
+  readonly input: number;
+  readonly output: number;
+  readonly cacheRead: number;
+  readonly cacheWrite: number;
+}
+
+export interface ClaudeStatus {
+  readonly model: string;
+  readonly effort: string;
+  /** Where the API credentials come from. "none": nothing found yet, the panel says how to set them. */
+  readonly credentials: "env" | "profile" | "none";
+  /** The run in progress, if any: one at a time per room. */
+  readonly busy?: { readonly run: string; readonly by: string };
+  /** Whether this browser may start runs. Guests on the network watch: the host's key pays. */
+  readonly canAsk: boolean;
+}
+
+/** GET /api/claude: the status, and the conversation so far for a page that just opened. */
+export interface ClaudeState {
+  readonly status: ClaudeStatus;
+  readonly log: readonly ClaudeEvent[];
+}
+
+/** POST /api/claude */
+export interface ClaudeAsk {
+  readonly prompt: string;
+  /** The model the person has open. */
+  readonly model?: string;
+  /** What they have selected, as context. */
+  readonly selection?: readonly string[];
+}
 
 // Mirrors core's live.ts: live-only, never saved. Mirrored rather than imported, like the rest of this file.
 

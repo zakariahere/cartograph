@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { ActivityEntry, ModelView, PeerState, Presence, ServerEvent, ThreadView, WorkspaceInfo } from "../src/protocol.ts";
+import type { ActivityEntry, ClaudeEvent, ModelView, PeerState, Presence, ServerEvent, ThreadView, WorkspaceInfo } from "../src/protocol.ts";
 
 const getJson = async <T,>(path: string): Promise<T> => {
   const r = await fetch(path, { cache: "no-store" });
@@ -28,6 +28,8 @@ export interface LiveHandlers {
   onHello(peer: string, token: string): void;
   onPeers(peers: Readonly<Record<string, PeerState>>): void;
   onComments(model: string): void;
+  /** Claude at work in the room. */
+  onClaude(e: ClaudeEvent): void;
 }
 
 /**
@@ -59,6 +61,7 @@ export const useLive = (handlers: LiveHandlers, who: () => { name: string; color
     on("hello", (e) => ref.current.onHello(e.peer, e.token));
     on("peers", (e) => ref.current.onPeers(e.peers));
     on("comments", (e) => ref.current.onComments(e.model));
+    on("claude", (e) => ref.current.onClaude(e.event));
     return () => es.close();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

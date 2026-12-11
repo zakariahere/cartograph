@@ -21,6 +21,7 @@ and why it is shaped the way it is.
   is doing (reading, pointing, editing, checking, commenting). Its selection rings those boxes.
   `model_highlight` is its laser. Its edits replay under its cursor, one touched element at a time.
   It reads and writes comments with `comment_list`, `comment_add` and `comment_resolve`.
+  You can also ask it from the page itself (C): see [claude-in-the-room.md](claude-in-the-room.md).
 - **Small edits in place.** Names and property values, in the inspector.
 
 ## Decisions

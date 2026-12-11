@@ -1601,3 +1601,439 @@ code {
   display: inline-flex;
   gap: 4px;
 }
+
+/* ------------------------------------------------------------ Claude in the room */
+
+/* What Claude is writing: a sketch in its colour, until the transaction commits and it turns solid. */
+.react-flow__node.sketch .box {
+  border: 1.5px dashed var(--electric);
+  background:
+    repeating-linear-gradient(-45deg, color-mix(in srgb, var(--electric) 7%, transparent) 0 6px, transparent 6px 12px),
+    color-mix(in srgb, var(--surface-raised) 82%, transparent);
+  background-size: 34px 34px, auto;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--electric) 10%, transparent);
+  animation: cg-sketch-in 0.45s var(--ease) both, cg-hatch 1.2s linear infinite;
+}
+[data-brand-theme="dark"] .react-flow__node.sketch .box {
+  border-color: var(--accent);
+}
+.react-flow__node.sketch .box__kind,
+.react-flow__node.sketch .box__props {
+  color: var(--electric);
+}
+[data-brand-theme="dark"] .react-flow__node.sketch .box__kind,
+[data-brand-theme="dark"] .react-flow__node.sketch .box__props {
+  color: var(--accent);
+}
+.react-flow__node.sketch-at .box__name::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.12em;
+  background: var(--electric);
+  animation: cg-caret 0.9s steps(1) infinite;
+}
+.react-flow__node.sketch-touch .box {
+  border-color: var(--electric);
+  animation: cg-point 1.2s var(--ease) infinite;
+}
+.react-flow__node.doomed .box {
+  opacity: 0.55;
+  border: 1.5px dashed var(--danger);
+}
+.react-flow__node.doomed .box__name {
+  text-decoration: line-through;
+  text-decoration-color: var(--danger);
+}
+.react-flow__node.sketch-failed .box,
+.react-flow__node-group.sketch-failed .grp {
+  border-color: var(--danger) !important;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--danger) 16%, transparent);
+  animation: cg-refused 0.5s var(--ease) both, cg-fade-out 2.2s ease-in both;
+}
+.react-flow__node-group.sketch .grp {
+  border: 1.5px dashed var(--electric);
+  background: color-mix(in srgb, var(--electric) 4%, transparent);
+  animation: cg-sketch-in 0.45s var(--ease) both;
+}
+.react-flow__edge.sketch .flow-edge {
+  stroke: var(--electric);
+  stroke-width: 1.75;
+  stroke-dasharray: 6 5;
+  animation: cg-march 0.6s linear infinite;
+}
+.react-flow__edge.doomed .flow-edge,
+.react-flow__edge.sketch-failed .flow-edge {
+  stroke: var(--danger);
+  stroke-dasharray: 4 4;
+}
+/* While Claude draws, the map makes room for it smoothly instead of jumping. */
+.cg-flow.is-sketching .react-flow__node {
+  transition: transform 0.45s var(--ease);
+}
+@keyframes cg-sketch-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+@keyframes cg-hatch {
+  to {
+    background-position: 34px 0, 0 0;
+  }
+}
+@keyframes cg-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes cg-march {
+  to {
+    stroke-dashoffset: -11;
+  }
+}
+@keyframes cg-refused {
+  20%,
+  60% {
+    transform: translateX(-5px);
+  }
+  40%,
+  80% {
+    transform: translateX(5px);
+  }
+}
+@keyframes cg-fade-out {
+  70% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.2;
+  }
+}
+
+/* The dock: ask, watch, stop. */
+.cg-cl {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(680px, calc(100% - 200px));
+  min-width: 320px;
+  transform: translateX(-50%);
+}
+.stage:has(.cg-cl) .cg-scope {
+  bottom: 84px;
+}
+.cg-cl__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 6px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 26px;
+  box-shadow: var(--bk-shadow-hover), 0 1px 3px rgb(0 0 0 / 0.06);
+}
+.cg-cl:focus-within .cg-cl__bar,
+.cg-cl.is-running .cg-cl__bar {
+  border-color: color-mix(in srgb, var(--electric) 55%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--electric) 14%, transparent), var(--bk-shadow-hover);
+}
+.cg-cl__spark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  color: #fff;
+  background: var(--electric);
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.cg-cl__spark:disabled {
+  cursor: default;
+}
+.cg-cl__spark.is-live {
+  animation: cg-agent-glow 2.4s ease-in-out infinite;
+}
+.cg-cl__input {
+  flex: 1;
+  min-width: 0;
+  max-height: 140px;
+  padding: 8px 4px;
+  font: inherit;
+  font-size: var(--bk-text-ui);
+  line-height: 1.45;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  outline: none;
+  resize: none;
+  field-sizing: content;
+}
+.cg-cl__input::placeholder {
+  color: var(--text-muted);
+}
+.cg-cl__doing {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--bk-text-ui);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cg-cl__kbd {
+  flex: none;
+  padding: 1px 6px;
+  font: 500 11px var(--mono);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--bk-radius-chip);
+}
+.cg-cl__bar .btn {
+  flex: none;
+  border-radius: 20px;
+}
+.cg-cl__stop svg {
+  width: 11px;
+  height: 11px;
+}
+.cg-cl__note {
+  margin: 0;
+  padding: 8px 14px;
+  font-size: var(--bk-text-small);
+  color: var(--text-secondary);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--bk-radius-panel);
+  box-shadow: var(--bk-shadow-raised);
+}
+.cg-cl__note.is-error {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+}
+.cg-cl__panel {
+  display: flex;
+  flex-direction: column;
+  max-height: min(46vh, 440px);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--bk-radius-card);
+  box-shadow: var(--bk-shadow-hover), 0 2px 8px rgb(0 0 0 / 0.06);
+  animation: cg-sketch-in 0.25s var(--ease) both;
+}
+.cg-cl__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.cg-cl__title {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  font: 500 var(--bk-text-ui) var(--display);
+  color: var(--electric);
+}
+[data-brand-theme="dark"] .cg-cl__title {
+  color: var(--accent);
+}
+.cg-cl__model {
+  font: 400 11px var(--mono);
+  color: var(--text-muted);
+}
+.cg-cl__head .text-link {
+  font-size: var(--bk-text-small);
+}
+.cg-cl__close {
+  width: 30px;
+  height: 30px;
+}
+.cg-cl__turns {
+  flex: 1;
+  margin: 0;
+  padding: 6px 14px 12px;
+  overflow-y: auto;
+  list-style: none;
+}
+.cg-cl__turn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0;
+}
+.cg-cl__turn + .cg-cl__turn {
+  border-top: 1px solid var(--rule-faint);
+}
+.cg-cl__ask {
+  align-self: flex-end;
+  max-width: 85%;
+  margin: 0 0 2px;
+  padding: 7px 12px;
+  font-size: var(--bk-text-ui);
+  white-space: pre-wrap;
+  background: var(--surface-subtle);
+  border-radius: 14px 14px 4px 14px;
+}
+.cg-cl__by {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.cg-cl__text {
+  margin: 0;
+  font-size: var(--bk-text-ui);
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+.cg-cl__text code {
+  padding: 0 4px;
+  font-size: 0.92em;
+  background: var(--surface-subtle);
+  border-radius: var(--bk-radius-chip);
+}
+.cg-cl__ref {
+  padding: 0 5px;
+  font: 500 0.92em var(--mono);
+  color: var(--electric);
+  background: color-mix(in srgb, var(--electric) 9%, transparent);
+  border: 0;
+  border-radius: var(--bk-radius-chip);
+  cursor: pointer;
+}
+[data-brand-theme="dark"] .cg-cl__ref {
+  color: var(--accent);
+}
+.cg-cl__ref:hover {
+  text-decoration: underline;
+}
+.cg-cl__caret {
+  display: inline-block;
+  width: 7px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: var(--electric);
+  animation: cg-caret 0.9s steps(1) infinite;
+}
+.cg-cl__think {
+  font-size: var(--bk-text-small);
+  color: var(--text-muted);
+}
+.cg-cl__think summary {
+  overflow: hidden;
+  font-style: italic;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.cg-cl__think p {
+  margin: 6px 0 0;
+  padding-left: 10px;
+  white-space: pre-wrap;
+  border-left: 2px solid var(--border);
+}
+.cg-cl__calls {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cg-cl__call summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 10px;
+  font-size: var(--bk-text-small);
+  color: var(--text-secondary);
+  background: var(--surface-subtle);
+  border-radius: var(--bk-radius-pill);
+  cursor: pointer;
+  list-style: none;
+}
+.cg-cl__call summary::-webkit-details-marker {
+  display: none;
+}
+.cg-cl__call.is-writing summary,
+.cg-cl__call.is-running summary {
+  color: var(--electric);
+  background: color-mix(in srgb, var(--electric) 9%, transparent);
+}
+[data-brand-theme="dark"] .cg-cl__call.is-writing summary,
+[data-brand-theme="dark"] .cg-cl__call.is-running summary {
+  color: var(--accent);
+}
+.cg-cl__call.is-ok .cg-cl__mark {
+  color: var(--success);
+}
+.cg-cl__call.is-failed summary {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+}
+.cg-cl__call pre {
+  max-height: 200px;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  overflow: auto;
+  font: 11px/1.5 var(--mono);
+  white-space: pre-wrap;
+  background: var(--surface-subtle);
+  border-radius: var(--bk-radius-control);
+}
+.cg-cl__why {
+  margin: 4px 0 0 10px;
+  font-size: var(--bk-text-small);
+  color: var(--danger);
+}
+.cg-cl__status,
+.cg-cl__end {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--bk-text-small);
+  color: var(--text-muted);
+}
+.cg-cl__end.is-failed,
+.cg-cl__end.is-refused {
+  color: var(--danger);
+}
+.cg-cl__usage {
+  margin: 0;
+  font: 400 11px var(--mono);
+  color: var(--text-muted);
+}
+.cg-cl__spin {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: cg-spin 0.8s linear infinite;
+}
+@keyframes cg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__node.sketch .box,
+  .react-flow__edge.sketch .flow-edge,
+  .cg-cl__spin,
+  .cg-cl__caret {
+    animation: none;
+  }
+  .cg-flow.is-sketching .react-flow__node {
+    transition: none;
+  }
+}

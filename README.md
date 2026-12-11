@@ -35,6 +35,10 @@ findings update, and the Activity tab shows the op lines with who made them. Whe
   (L), and can follow someone's view by clicking their face. Comments pin to elements and are kept
   in Git next to the model, never in it. Claude is in the room too: its cursor goes to what its
   tools touch, and its edits replay under it. See [docs/live-collaboration.md](docs/live-collaboration.md).
+- **Ask Claude from the page (C).** A prompt bar runs Claude in the serving process, with the same
+  tools. New boxes are drawn as sketches while the tool call streams in and turn solid when the
+  write is accepted. The key stays in the server and only the host can ask. See
+  [docs/claude-in-the-room.md](docs/claude-in-the-room.md).
 - **Loopback only by default.** It listens on 127.0.0.1 and answers only to loopback Host headers.
   `--lan` lets people on your network in through a join link.
 
@@ -121,6 +125,7 @@ startup time and memory are in [docs/measurements.md](docs/measurements.md).
 | `packages/addon-mongo` | MongoDB kinds, embed vs reference, an ESR planner, eight rules, `mongo_plan`, and its lens adapter. |
 | `packages/addon-reliability` | The reliability lens: its port (roles and facts), ten checks, derived flows, scores, badges and `reliability_score`. Names no domain. |
 | `packages/web` | The live view: HTTP API, the room (presence over server-sent events, comments, page ops), file watch, and the React Flow app in `app/`. |
+| `packages/claude` | Claude in the room: the agent loop on the Messages API behind the web package's `AssistantPort`, over the same tool specs as MCP. |
 | `packages/server` | Entry point (MCP over stdio plus the live view) and the composition root: the built-in add-ons, the lens's adapters and CQRS's bridges. |
 | `plugins/cartograph` | Claude Code plugin skeleton: MCP config plus one skill per add-on. |
 
@@ -134,6 +139,7 @@ the core was tempted to learn Kafka, and what it does instead.
 
 - `npm run view` serves the live view of this workspace and opens it in your browser.
 - `npm run demo` drives Cartograph over stdio like Claude does: it joins the running view's room, so you can watch it read, point, comment and edit.
+- `npm run demo:claude` shows the prompt bar without an API key, against a scripted stand-in for the API, on a throwaway copy of the shop example.
 - `npm run dev` rebuilds the server and the app on every save.
 - `node scripts/example.mjs` rebuilds the example model over stdio, through the same tools Claude uses, then validates and draws it.
 - `node scripts/insurance.mjs` rebuilds the embedded-insurance example (CQRS on Kafka and MongoDB) the same way, then validates, traces and scores it.

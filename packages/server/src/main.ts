@@ -2,8 +2,9 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Assistant } from "@cartograph/claude";
 import { Workspace } from "@cartograph/core";
-import { createServer } from "@cartograph/mcp";
+import { INSTRUCTIONS, commentTools, coreTools, createServer } from "@cartograph/mcp";
 import { exportTool } from "@cartograph/render-excalidraw";
 import { Hub, type LiveUi, RelayChannel, type ViewLink, agentPresence, findRoom, liveTools, startLiveUi } from "@cartograph/web";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -60,12 +61,24 @@ const main = async () => {
 
   let ui: LiveUi | undefined;
   let view: ViewLink | undefined;
+  const agent = agentPresence(workspace, live, author);
   if (room) {
     view = { link: (model, focus) => linkTo(room.url, model, focus), viewers: () => undefined };
     process.stderr.write(`[cartograph] joined the live view at ${room.url}\n`);
   } else if (!uiOff) {
     const port = Number(arg("--ui-port") ?? process.env.CARTOGRAPH_UI_PORT ?? DEFAULT_UI_PORT);
-    ui = await startLiveUi({ workspace, hub, assets: assetsDir(), port, lan: flag("--lan"), reservedNames: [author] });
+    // Claude in the room: the view's own agent loop, with the tools Claude Code gets over MCP.
+    // Only the process that serves the view runs it; a process that joined a room has none.
+    const assistant = new Assistant({
+      workspace,
+      tools: [...coreTools, ...commentTools, ...workspace.registry.tools, ...liveTools(() => view).filter((t) => t.name === "model_highlight")],
+      instructions: INSTRUCTIONS,
+      author,
+      emit: (event) => hub.send({ type: "claude", event }),
+      presence: hub,
+      onCall: agent.onCall,
+    });
+    ui = await startLiveUi({ workspace, hub, assets: assetsDir(), port, lan: flag("--lan"), reservedNames: [author], assistant });
     view = ui;
     process.stderr.write(`[cartograph] live view ${ui.url}\n`);
     if (ui.lanUrl) process.stderr.write(`[cartograph] on your network: ${ui.lanUrl}\n`);
@@ -80,7 +93,6 @@ const main = async () => {
     return;
   }
 
-  const agent = agentPresence(workspace, live, author);
   const server = createServer({
     workspace,
     author,

@@ -16,6 +16,7 @@
     "@cartograph/addon-mongo": "*",
     "@cartograph/addon-reliability": "*",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@cartograph/web": "*"
+    "@cartograph/web": "*",
+    "@cartograph/claude": "*"
   }
 }

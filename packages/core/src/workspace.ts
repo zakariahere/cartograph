@@ -19,6 +19,18 @@ export interface WorkspaceConfig {
   readonly opLog: string;
   /** Enabled add-on ids. Only these expose kinds, rules and tools. */
   readonly addons: readonly string[];
+  /** Claude in the web view: which model and how hard it thinks. Unset fields take the defaults. */
+  readonly claude?: ClaudeConfig;
+}
+
+export type ClaudeEffort = "low" | "medium" | "high" | "xhigh" | "max";
+
+export interface ClaudeConfig {
+  /** A Claude model id, e.g. "claude-opus-5-5". */
+  readonly model?: string;
+  readonly effort?: ClaudeEffort;
+  /** Most model calls one request may make before it stops. */
+  readonly maxTurns?: number;
 }
 
 export const DEFAULT_CONFIG: WorkspaceConfig = { models: "docs/architecture", opLog: ".cartograph", addons: [] };
@@ -30,6 +42,14 @@ const ConfigSchema = z
     models: z.string().min(1).default(DEFAULT_CONFIG.models),
     opLog: z.string().min(1).default(DEFAULT_CONFIG.opLog),
     addons: z.array(z.string()).default([]),
+    claude: z
+      .object({
+        model: z.string().regex(/^claude-[a-z0-9.-]{1,60}$/, "a Claude model id, e.g. claude-opus-5-5").optional(),
+        effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
+        maxTurns: z.number().int().min(1).max(100).optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -47,7 +67,12 @@ export const readConfig = async (root: string): Promise<WorkspaceConfig> => {
   const parsed = ConfigSchema.safeParse(JSON.parse(await readFile(p, "utf8")));
   if (!parsed.success) throw new Error(`${CONFIG_FILE}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "config"}: ${i.message}`).join("; ")}`);
   const c = parsed.data;
-  return { models: insideRoot(root, c.models, "models"), opLog: insideRoot(root, c.opLog, "opLog"), addons: c.addons };
+  return {
+    models: insideRoot(root, c.models, "models"),
+    opLog: insideRoot(root, c.opLog, "opLog"),
+    addons: c.addons,
+    ...(c.claude ? { claude: c.claude as ClaudeConfig } : {}),
+  };
 };
 
 /**
