@@ -1,13 +1,31 @@
 {
   "name": "@cartograph/core",
-  "private": true,
   "version": "0.1.0",
+  "description": "Cartograph's domain-free core: the design model, ops, op log, canonical JSONL, workspace, the add-on contract and its loader.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zakariahere/cartograph.git",
+    "directory": "packages/core"
+  },
+  "homepage": "https://github.com/zakariahere/cartograph#readme",
+  "keywords": [
+    "cartograph",
+    "software-design",
+    "architecture",
+    "mcp",
+    "claude"
+  ],
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "source": "./src/index.ts",
-      "types": "./src/index.ts",
+      "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     }
   },
@@ -15,6 +33,9 @@
     "dist",
     "src"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "dependencies": {
     "zod": "^4.6.7"
   }

@@ -1,0 +1,47 @@
+name: Release
+
+# Publishes the packages other code installs from npm: the core and the reliability lens.
+# Push a tag v<version> once package.json versions say <version>. Needs the NPM_TOKEN secret
+# (an npm automation token with publish rights on the @cartograph scope).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Pack and check, publish nothing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write # npm provenance: the package says which commit and workflow built it
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: node scripts/types.mjs core addon-reliability
+      - name: The tag matches the versions
+        if: github.event_name == 'push'
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          for p in core addon-reliability; do
+            v=$(node -p "require('./packages/$p/package.json').version")
+            [ "$v" = "$tag" ] || { echo "packages/$p is $v, the tag says $tag"; exit 1; }
+          done
+      - name: Publish
+        run: npm publish -w @cartograph/core -w @cartograph/addon-reliability --provenance ${{ (github.event_name == 'workflow_dispatch' && inputs.dry-run) && '--dry-run' || '' }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

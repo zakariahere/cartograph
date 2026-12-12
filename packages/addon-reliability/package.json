@@ -1,13 +1,31 @@
 {
   "name": "@cartograph/addon-reliability",
-  "private": true,
   "version": "0.1.0",
+  "description": "Cartograph's reliability lens: a cross-cutting add-on that grades every flow against the Well-Architected reliability pillar through adapters other add-ons contribute.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zakariahere/cartograph.git",
+    "directory": "packages/addon-reliability"
+  },
+  "homepage": "https://github.com/zakariahere/cartograph#readme",
+  "keywords": [
+    "cartograph",
+    "software-design",
+    "architecture",
+    "mcp",
+    "claude"
+  ],
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "source": "./src/index.ts",
-      "types": "./src/index.ts",
+      "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     }
   },
@@ -15,13 +33,15 @@
     "dist",
     "src"
   ],
-  "peerDependencies": {
-    "@cartograph/core": "*"
+  "publishConfig": {
+    "access": "public"
   },
-  "dependencies": {
+  "peerDependencies": {
+    "@cartograph/core": "^0.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cartograph/core": "*"
+    "@cartograph/core": "*",
+    "zod": "^4.6.7"
   }
 }
