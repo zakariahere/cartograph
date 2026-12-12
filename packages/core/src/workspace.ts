@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { appendFile, lstat, mkdir, readFile, readdir, realpath, rename, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, posix, relative, resolve, win32 } from "node:path";
 import { z } from "zod";
 import type { AddOn } from "./addon.ts";
 import { Comments } from "./comments.ts";
@@ -53,10 +53,16 @@ const ConfigSchema = z
   })
   .strict();
 
-/** A config comes from the repo, so its folders must stay inside the workspace root. */
+/**
+ * A config comes from the repo, so its folders must stay inside the workspace root on every
+ * machine that clones it, whatever this process runs on: "C:/x" and "C:x" leave the root on
+ * Windows, "..\x" climbs out there, and "/x" is absolute everywhere.
+ */
 const insideRoot = (root: string, dir: string, field: string): string => {
-  const rel = relative(root, resolve(root, dir));
-  if (isAbsolute(dir) || rel.startsWith("..") || isAbsolute(rel))
+  const portable = dir.replace(/\\/g, "/");
+  const rel = relative(root, resolve(root, portable));
+  const absolute = posix.isAbsolute(portable) || win32.isAbsolute(dir) || /^[a-z]:/i.test(dir);
+  if (absolute || rel.startsWith("..") || isAbsolute(rel))
     throw new Error(`${CONFIG_FILE}: "${field}" must be a folder inside the workspace, got "${dir}"`);
   return dir;
 };
