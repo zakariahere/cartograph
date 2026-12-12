@@ -35,6 +35,8 @@ jobs:
       - run: npm test
       # The built server, as Claude Code starts it, loading every add-on from its package.
       - run: npm run smoke
+      # What npm consumers get: declarations for the packages the release workflow publishes.
+      - run: node scripts/types.mjs core addon-reliability
 
   secrets:
     name: Secret scan
