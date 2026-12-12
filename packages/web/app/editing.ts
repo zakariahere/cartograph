@@ -84,6 +84,28 @@ const fits = (m: ModelView, a: string, b: string): Candidate[] => {
   return out;
 };
 
+/**
+ * Why a box has nothing to connect to: the kinds the add-ons let it join, none of which is in the model.
+ * "producer" -> ["topic"]. Empty when it has partners on the map, or when no edge kind takes it at all.
+ */
+export const missingPartners = (m: ModelView, id: string): string[] => {
+  const el = m.elements.find((e) => e.id === id);
+  if (!el) return [];
+  const kinds = new Set<string>();
+  for (const k of Object.values(m.edgeKinds)) {
+    if (k.from.includes(el.kind)) k.to.forEach((t) => kinds.add(t));
+    if (k.to.includes(el.kind)) k.from.forEach((f) => kinds.add(f));
+  }
+  if (m.elements.some((e) => e.id !== id && kinds.has(e.kind))) return [];
+  return [...kinds].map((k) => m.kinds[k]?.label ?? k).sort();
+};
+
+/** "a topic", "a topic or a consumer group", "an MCP server or an LLM" */
+export const anyOf = (labels: readonly string[]): string => {
+  const a = (l: string) => (/^[aeiou]|^(LLM|MCP|A2A)/i.test(l) && !/^u[^n]/i.test(l) ? `an ${l}` : `a ${l}`);
+  return labels.length <= 1 ? labels.map(a).join("") : `${labels.slice(0, -1).map(a).join(", ")} or ${a(labels.at(-1)!)}`;
+};
+
 export const linkOps = (c: Candidate): PageOp[] => [{ op: "link", id: edgeIdOf(c.from, c.kind, c.to), kind: c.kind, from: c.from, to: c.to }];
 
 /** Removing an element takes its edges with it, edges first, as model_remove does. */

@@ -6,7 +6,7 @@ import { api, useLive } from "./api.ts";
 import { Canvas, type CanvasEditing, type Mark, type Selection } from "./canvas.tsx";
 import { ClaudeDock, agentName, claudeJustWrote, claudeStore, loadClaude, useClaude } from "./claude.tsx";
 import { Facepile, LaserIcon, NameDialog, isDetached } from "./collab.tsx";
-import { type Candidate, History, addElement, addGroup, candidates, groupBusy, inverse, linkOps, moveOps, removeOps } from "./editing.ts";
+import { type Candidate, History, addElement, addGroup, anyOf, candidates, groupBusy, inverse, linkOps, missingPartners, moveOps, removeOps } from "./editing.ts";
 import { type Direction, type Layout, layoutFor, withoutLayers } from "./layout.ts";
 import { ConnectMenu, DRAG_TYPE, NamePrompt, Palette, type Picked, decodePick } from "./palette.tsx";
 import { SignalPaths, ZBMonogram } from "./brand/identity.tsx";
@@ -615,6 +615,15 @@ export const App = () => {
 
   const editing: CanvasEditing = {
     onDrop: startAdd,
+    lonely: (id) => {
+      const m = modelRef.current;
+      if (!m) return undefined;
+      const want = missingPartners(m, id);
+      if (!want.length) return undefined;
+      const label = m.kinds[m.elements.find((e) => e.id === id)?.kind ?? ""]?.label ?? "element";
+      return `Nothing on this map can connect to a ${label} yet: it connects to ${anyOf(want)}. Add one from the palette first.`;
+    },
+    onLonely: say,
     targets: (from) => {
       const m = modelRef.current;
       const ok = new Set<string>();

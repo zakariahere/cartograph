@@ -5,7 +5,7 @@ import { kafka, kafkaReliability } from "@cartograph/addon-kafka";
 import { reliability } from "@cartograph/addon-reliability";
 import { describe, expect, it } from "vitest";
 import { tmpRoot } from "../../core/test/fixtures.ts";
-import { History, addElement, addGroup, candidates, freeId, groupBusy, inverse, linkOps, moveOps, removeOps, slug } from "../app/editing.ts";
+import { History, addElement, addGroup, anyOf, candidates, missingPartners, freeId, groupBusy, inverse, linkOps, moveOps, removeOps, slug } from "../app/editing.ts";
 import type { ModelView, PageOp } from "../src/protocol.ts";
 import { toModelView } from "../src/viewmodel.ts";
 
@@ -129,5 +129,18 @@ describe("deleting a group", () => {
     const m = await view();
     const g = m.groups.find((x) => m.elements.some((e) => e.group === x.id))!;
     expect(groupBusy(m, g.id)).toMatch(/still holds \d+ element/);
+  });
+});
+
+describe("a box nothing can connect to", () => {
+  it("names what to add, and stays quiet once a partner is on the map", async () => {
+    const { view } = await shop();
+    const m0 = await view();
+    expect(missingPartners(m0, "order-svc")).toEqual([]);
+    // a model with no topic at all: a producer has nothing to produce to
+    const lone: ModelView = { ...m0, elements: m0.elements.filter((e) => e.kind !== "kafka.topic"), edges: [] };
+    expect(missingPartners(lone, "order-svc")).toEqual(["topic"]);
+    expect(anyOf(["topic"])).toBe("a topic");
+    expect(anyOf(["LLM", "MCP server", "tool"])).toBe("an LLM, an MCP server or a tool");
   });
 });

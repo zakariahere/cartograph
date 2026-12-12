@@ -39,6 +39,8 @@ type ElementData = {
   pins: number;
   /** Hand editing is on: the right edge is a handle to drag a connection from. */
   connectable: boolean;
+  /** Why nothing on the map can take a connection from here yet. */
+  lonely?: string;
 };
 type GroupData = { name: string; id: string; count: number; depth: number; ghost: boolean; worst?: Severity; marks: readonly Mark[]; pins: number };
 
@@ -111,7 +113,13 @@ const ElementBox = memo(({ data }: NodeProps<ElementNode>) => {
     <Pin n={pins} />
     {/* outside the box: it clips its overflow, and a handle sits half over the edge */}
     <Handle type="target" position={Position.Left} isConnectable={false} />
-    <Handle type="source" position={Position.Right} isConnectable={data.connectable} title={data.connectable ? "Drag to another box to connect" : undefined} />
+    <Handle
+      type="source"
+      position={Position.Right}
+      isConnectable={data.connectable}
+      className={data.lonely ? "is-lonely" : undefined}
+      title={data.connectable ? (data.lonely ?? "Drag onto another box to connect them") : undefined}
+    />
     <div className={`box shape-${kind?.shape ?? "rectangle"}${sev ? ` has-${sev}` : ""}${marks.length ? " is-marked" : ""}`} style={style}>
       <div className="box__kind">{sentence(kind?.label ?? el.kind)}</div>
       <div className="box__name">{el.name}</div>
@@ -235,6 +243,10 @@ export interface CanvasEditing {
   readonly onDrop: (pick: Picked, at: { x: number; y: number }, group?: string) => void;
   /** The boxes a connection from `from` may end at, to light them up while dragging. */
   readonly targets: (from: string) => ReadonlySet<string>;
+  /** Why nothing on the map can take a connection from this box ("add a topic first"), or nothing when something can. */
+  readonly lonely: (id: string) => string | undefined;
+  /** A drag started from a box nothing can take: say why, now, not after the drop. */
+  readonly onLonely: (reason: string) => void;
   readonly onConnect: (from: string, to: string, at: { x: number; y: number }) => void;
 }
 
@@ -310,6 +322,17 @@ export const Canvas = ({
     return undefined;
   }, [selection, model, spotlight]);
 
+  // boxes nothing on the map can connect to: their handle says so before anyone tries
+  const lonely = useMemo(() => {
+    const out = new Map<string, string>();
+    if (editing) for (const p of layout.elements) {
+      const why = editing.lonely(p.el.id);
+      if (why) out.set(p.el.id, why);
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layout, model, !!editing]);
+
   const nodes = useMemo<(ElementNode | GroupNode)[]>(() => {
     const groups: GroupNode[] = [...layout.groups]
       .sort((a, b) => a.depth - b.depth)
@@ -344,6 +367,7 @@ export const Canvas = ({
           marks: marks.get(p.el.id) ?? [],
           pins: pins.get(p.el.id) ?? 0,
           connectable: !!editing,
+          ...(editing && lonely.has(p.el.id) ? { lonely: lonely.get(p.el.id)! } : {}),
         },
         draggable: false,
         selected: selection?.type === "element" && selection.id === p.el.id,
@@ -359,7 +383,7 @@ export const Canvas = ({
       };
     });
     return [...groups, ...els];
-  }, [layout, model, findingsBy, selection, focus, flashing, pointed, marks, pins, liveEls, sketch, editing, connecting]);
+  }, [layout, model, findingsBy, selection, focus, flashing, pointed, marks, pins, liveEls, sketch, editing, connecting, lonely]);
 
   const edges = useMemo<FlowEdge[]>(
     () =>
@@ -505,7 +529,10 @@ export const Canvas = ({
       zIndexMode="manual"
       connectionLineStyle={{ stroke: "var(--electric)", strokeWidth: 2, strokeDasharray: "6 5" }}
       onConnectStart={(_, p) => {
-        if (editing && p.nodeId) setConnecting({ from: p.nodeId, ok: editing.targets(p.nodeId) });
+        if (!editing || !p.nodeId) return;
+        const why = lonely.get(p.nodeId);
+        if (why) editing.onLonely(why);
+        setConnecting({ from: p.nodeId, ok: editing.targets(p.nodeId) });
       }}
       onConnectEnd={(event, state) => {
         setConnecting(undefined);

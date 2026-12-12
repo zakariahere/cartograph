@@ -2204,6 +2204,10 @@ code {
   inset: -14px;
   border-radius: 50%;
 }
+/* nothing on the map can take a connection from here: the dot goes grey and its title says what to add */
+.cg-flow.is-editable .react-flow__node-element .react-flow__handle-right.is-lonely {
+  background: var(--text-muted);
+}
 .cg-flow.is-editable .react-flow__node-element:hover .react-flow__handle-right,
 .cg-flow.is-connecting .react-flow__node-element.is-source .react-flow__handle-right {
   opacity: 1;
