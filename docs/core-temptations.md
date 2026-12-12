@@ -19,7 +19,7 @@ it would have been easy to cheat, and what the core does instead.
 
 The gap phase 1 predicted was real, but `dependsOn` was the wrong fix: it would have made the
 lens name Kafka. The lens instead owns a domain-free port and Kafka ships an adapter onto it,
-wired in `packages/server/src/addons.ts`. The core gained two generic extensions and nothing more
+wired by the server at start (now: the add-ons cartograph.json names, see [add-on-packages.md](add-on-packages.md)). The core gained two generic extensions and nothing more
 (see [reliability-lens.md](reliability-lens.md)).
 
 | # | Temptation | What the core does instead |

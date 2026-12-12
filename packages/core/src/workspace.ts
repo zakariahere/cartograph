@@ -17,8 +17,12 @@ export interface WorkspaceConfig {
   readonly models: string;
   /** Folder of op logs, relative to the root. Local, gitignored. */
   readonly opLog: string;
-  /** Enabled add-on ids. Only these expose kinds, rules and tools. */
+  /** Enabled add-on ids, in order. Only these expose kinds, rules and tools. */
   readonly addons: readonly string[];
+  /** Per add-on options, e.g. which other add-ons' kinds a bridge reaches. Checked by the add-on. */
+  readonly addonOptions?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  /** Per add-on package, where it is not the one the host finds by its naming convention. */
+  readonly addonPackages?: Readonly<Record<string, string>>;
   /** Claude in the web view: which model and how hard it thinks. Unset fields take the defaults. */
   readonly claude?: ClaudeConfig;
   /** The model behind the web view's agent, as a plugin. Unset: Claude, as `claude` says. */
@@ -73,11 +77,16 @@ export const isLoopbackUrl = (u: string): boolean => {
   }
 };
 
+const AddOnId = z.string().regex(/^[a-z][a-z0-9-]{0,40}$/, "an add-on id: lowercase letters, digits and dashes");
+
 const ConfigSchema = z
   .object({
     models: z.string().min(1).default(DEFAULT_CONFIG.models),
     opLog: z.string().min(1).default(DEFAULT_CONFIG.opLog),
-    addons: z.array(z.string()).default([]),
+    // A list of ids, or one entry per id with its options; "package" overrides the host's naming convention.
+    addons: z
+      .union([z.array(AddOnId), z.record(AddOnId, z.object({ package: z.string().optional() }).catchall(z.unknown()))])
+      .default([]),
     claude: z
       .object({
         model: z.string().regex(/^claude-[a-z0-9.-]{1,60}$/, "a Claude model id, e.g. claude-opus-5-5").optional(),
@@ -121,6 +130,18 @@ const insideRoot = (root: string, dir: string, field: string): string => {
   return dir;
 };
 
+/** The list form enables add-ons with no options; the object form carries options and packages. */
+const addOnsOf = (a: readonly string[] | Readonly<Record<string, { package?: string | undefined } & Record<string, unknown>>>) => {
+  if (Array.isArray(a)) return { addons: a as readonly string[] };
+  const entries = Object.entries(a);
+  const packages = Object.fromEntries(entries.flatMap(([id, o]) => (o.package ? [[id, o.package]] : [])));
+  return {
+    addons: entries.map(([id]) => id),
+    addonOptions: Object.fromEntries(entries.map(([id, { package: _, ...options }]) => [id, options])),
+    ...(Object.keys(packages).length ? { addonPackages: packages } : {}),
+  };
+};
+
 export const readConfig = async (root: string): Promise<WorkspaceConfig> => {
   const p = join(root, CONFIG_FILE);
   if (!existsSync(p)) return DEFAULT_CONFIG;
@@ -130,7 +151,7 @@ export const readConfig = async (root: string): Promise<WorkspaceConfig> => {
   return {
     models: insideRoot(root, c.models, "models"),
     opLog: insideRoot(root, c.opLog, "opLog"),
-    addons: c.addons,
+    ...addOnsOf(c.addons),
     ...(c.claude ? { claude: c.claude as ClaudeConfig } : {}),
     ...(c.assistant ? { assistant: c.assistant as AssistantConfig } : {}),
   };

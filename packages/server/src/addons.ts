@@ -1,21 +1,8 @@
-import type { AddOn } from "@cartograph/core";
-import { agentsReliability, agentsWith } from "@cartograph/addon-agents";
-import { K as CQRS, cqrs, cqrsReliability } from "@cartograph/addon-cqrs";
-import { K as KAFKA, kafka, kafkaReliability } from "@cartograph/addon-kafka";
-import { K as MONGO, mongo, mongoReliability } from "@cartograph/addon-mongo";
-import { reliability } from "@cartograph/addon-reliability";
+import type { LoadOptions } from "@cartograph/core";
 
 /**
- * Every add-on built into this server. cartograph.json picks which ones a workspace enables.
- * This is the composition root: the only place that knows which domains meet. The reliability
- * lens reads the domains through their adapters, CQRS's bridges reach Kafka topics and Mongo
- * collections, and an agent's tools land as CQRS commands and Kafka records, because this file
- * says so. No add-on, and not the core, names another.
+ * Where this host looks for an add-on: `@cartograph/addon-<id>`, unless cartograph.json names
+ * another package. Nothing here names a domain: which add-ons meet, and through which bridges,
+ * is the workspace's cartograph.json to say.
  */
-export const AVAILABLE_ADDONS: readonly AddOn[] = [
-  kafka,
-  mongo,
-  cqrs({ channels: [KAFKA.topic], stores: [MONGO.collection] }),
-  agentsWith({ effects: [CQRS.command, KAFKA.topic], reads: [CQRS.query, CQRS.projection], triggers: [CQRS.event, KAFKA.topic] }),
-  reliability([kafkaReliability, mongoReliability, cqrsReliability, agentsReliability]),
-];
+export const ADDONS: LoadOptions = { packageOf: (id) => `@cartograph/addon-${id}` };

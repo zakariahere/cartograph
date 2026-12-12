@@ -1,4 +1,5 @@
-import type { AddOn, PaletteEntry, RenderHints } from "@cartograph/core";
+import type { AddOn, AddOnPackage, PaletteEntry, RenderHints } from "@cartograph/core";
+import { mongoReliability } from "./reliability.ts";
 import { K, edgeTypes, elementTypes } from "./kinds.ts";
 import { rules } from "./rules.ts";
 import { tools } from "./tools.ts";
@@ -41,4 +42,12 @@ export const mongo: AddOn = {
   palette,
   importers: [{ id: "mongo.introspect", doc: "Later: read collections, indexes and sampled document shapes from a live database." }],
   exporters: [{ id: "mongo.indexes", doc: "Later: write createIndex commands for the modelled indexes." }],
+};
+
+/** The package as a host loads it: MongoDB on its own, plus its adapter for the reliability lens. */
+export const cartograph: AddOnPackage = {
+  contract: 1,
+  id: "mongo",
+  create: () => mongo,
+  contributes: { "reliability.adapter": mongoReliability },
 };

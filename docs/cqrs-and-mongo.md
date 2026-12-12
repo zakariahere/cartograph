@@ -3,7 +3,7 @@
 Two more domain add-ons, both seen by the reliability lens. CQRS is the logical layer: who
 decides what, which facts it records, who reads them. MongoDB is physical: where state and read
 models live and how they are read. Kafka is the other physical layer. None of the three imports
-another. The composition root (`packages/server/src/addons.ts`) is the only place where they meet.
+another. The workspace's `cartograph.json` is the only place where they meet ([add-on-packages.md](add-on-packages.md)).
 
 ## CQRS (`packages/addon-cqrs`, id `cqrs`)
 
@@ -28,10 +28,10 @@ query answered by the write model.
 
 `published_on` (a command or event travels on a channel) and `stored_in` (an aggregate or read
 model is saved in a store) are CQRS edge kinds whose target kinds CQRS does not know. The
-composition root passes them:
+workspace passes them as CQRS's options in `cartograph.json`:
 
-```ts
-cqrs({ channels: [KAFKA.topic], stores: [MONGO.collection] })
+```json
+"cqrs": { "channels": ["kafka.topic"], "stores": ["mongo.collection"] }
 ```
 
 Without targets the edge kind is left out. The pattern is the one the reliability adapters

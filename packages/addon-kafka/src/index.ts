@@ -1,4 +1,5 @@
-import type { AddOn, PaletteEntry, RenderHints } from "@cartograph/core";
+import type { AddOn, AddOnPackage, PaletteEntry, RenderHints } from "@cartograph/core";
+import { kafkaReliability } from "./reliability.ts";
 import { K, edgeTypes, elementTypes } from "./kinds.ts";
 import { rules } from "./rules.ts";
 import { tools } from "./tools.ts";
@@ -42,4 +43,15 @@ export const kafka: AddOn = {
   palette,
   importers: [],
   exporters: [],
+};
+
+/**
+ * The package as a host loads it: Kafka on its own, plus its adapter for the reliability lens.
+ * The contract is a literal on purpose: it says what this code was built for.
+ */
+export const cartograph: AddOnPackage = {
+  contract: 1,
+  id: "kafka",
+  create: () => kafka,
+  contributes: { "reliability.adapter": kafkaReliability },
 };

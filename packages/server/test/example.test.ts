@@ -1,13 +1,14 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Workspace, parseModel, serializeModel } from "@cartograph/core";
+import { openWorkspace, parseModel, serializeModel } from "@cartograph/core";
 import { createServer } from "@cartograph/mcp";
 import { exportTool } from "@cartograph/render-excalidraw";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it } from "vitest";
 import { tmpRoot } from "../../core/test/fixtures.ts";
-import { AVAILABLE_ADDONS } from "../src/addons.ts";
+import { ADDONS } from "../src/addons.ts";
+import { composition } from "./compose.ts";
 
 const FIXTURE = join(import.meta.dirname, "../../../docs/architecture/shop.cg.jsonl");
 
@@ -15,8 +16,8 @@ const connect = async (addons: string[] = ["kafka"]) => {
   const root = tmpRoot();
   mkdirSync(join(root, "docs/architecture"), { recursive: true });
   copyFileSync(FIXTURE, join(root, "docs/architecture/shop.cg.jsonl"));
-  writeFileSync(join(root, "cartograph.json"), JSON.stringify({ addons }));
-  const ws = await Workspace.open(root, AVAILABLE_ADDONS);
+  writeFileSync(join(root, "cartograph.json"), JSON.stringify({ addons: composition(...addons) }));
+  const ws = await openWorkspace(root, ADDONS);
   const server = createServer({ workspace: ws, author: "claude", extraTools: [exportTool] });
   const [a, b] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "1" });

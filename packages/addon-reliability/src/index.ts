@@ -1,4 +1,4 @@
-import { type AddOn, type Model, type RuleCtx, type ToolSpec, OpError } from "@cartograph/core";
+import { type AddOn, type AddOnPackage, type Model, type RuleCtx, type ToolSpec, OpError } from "@cartograph/core";
 import { z } from "zod";
 import { CHECKS, type LensResult, runChecks } from "./checks.ts";
 import { type Graph, LENS, buildGraph, facetProps, mappedKinds } from "./graph.ts";
@@ -12,7 +12,7 @@ export { grade, scoreText, scorecards } from "./score.ts";
 
 /**
  * The reliability lens: a cross-cutting add-on with no kinds of its own. It sees the model only
- * through the adapters it is given, which the composition root (the server) wires in, so neither
+ * through the adapters the enabled add-ons contribute to its extension point, so neither
  * the core nor the lens ever names a domain.
  */
 export const reliability = (adapters: readonly Adapter[]): AddOn => {
@@ -80,4 +80,14 @@ export const reliability = (adapters: readonly Adapter[]): AddOn => {
       { id: "reliability.play-ws", doc: "Later: read Play WS client timeouts and retries into reliability: props on calls." },
     ],
   };
+};
+
+/** Where domain add-ons plug their adapter in: `contributes: { "reliability.adapter": … }`. */
+export const ADAPTER_POINT = "reliability.adapter";
+
+/** The package as a host loads it: the lens over every adapter the enabled add-ons contribute. */
+export const cartograph: AddOnPackage = {
+  contract: 1,
+  id: "reliability",
+  create: (_options, ctx) => reliability(ctx.contributions<Adapter>(ADAPTER_POINT)),
 };

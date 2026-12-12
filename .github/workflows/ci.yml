@@ -33,6 +33,8 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
+      # The built server, as Claude Code starts it, loading every add-on from its package.
+      - run: npm run smoke
 
   secrets:
     name: Secret scan

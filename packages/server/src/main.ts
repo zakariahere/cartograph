@@ -3,12 +3,12 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Assistant } from "@cartograph/claude";
-import { Workspace } from "@cartograph/core";
+import { openWorkspace } from "@cartograph/core";
 import { INSTRUCTIONS, commentTools, coreTools, createServer } from "@cartograph/mcp";
 import { exportTool } from "@cartograph/render-excalidraw";
 import { Hub, type LiveUi, RelayChannel, type ViewLink, agentPresence, findRoom, liveTools, startLiveUi } from "@cartograph/web";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { AVAILABLE_ADDONS } from "./addons.ts";
+import { ADDONS } from "./addons.ts";
 import { authorFor, providerFor } from "./providers.ts";
 
 /**
@@ -58,7 +58,8 @@ const main = async () => {
 
   const hub = new Hub();
   const live = room ? new RelayChannel(room) : hub;
-  const workspace = await Workspace.open(root, AVAILABLE_ADDONS, live);
+  // The add-ons come from the packages cartograph.json names; this server knows none of them.
+  const workspace = await openWorkspace(root, ADDONS, live);
 
   let ui: LiveUi | undefined;
   let view: ViewLink | undefined;

@@ -11,9 +11,23 @@
     "skipLibCheck": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
-    "types": ["node"],
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "jsx": "react-jsx"
+    "types": [
+      "node"
+    ],
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "jsx": "react-jsx",
+    "customConditions": [
+      "source"
+    ]
   },
-  "include": ["packages/*/src", "packages/*/test", "packages/web/app", "scripts/*.ts"]
+  "include": [
+    "packages/*/src",
+    "packages/*/test",
+    "packages/web/app",
+    "scripts/*.ts"
+  ]
 }

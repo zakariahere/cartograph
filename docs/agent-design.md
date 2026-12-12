@@ -126,10 +126,11 @@ cannot keep.
 ## Bridges: agents on the patterns you already know
 
 An agent does not live alone. Its write tools land as commands in a domain, or as records on a
-topic; its read tools ask a query; an event-driven agent is woken by a message. `agentsWith(bridges)`
-takes those kinds from the composition root, as CQRS does, so this add-on names no other:
+topic; its read tools ask a query; an event-driven agent is woken by a message. The add-on takes
+those kinds as options from the workspace's `cartograph.json` (`effects`, `reads`, `triggers`), as CQRS
+does, so it names no other:
 
-| Edge | From | To (wired in `packages/server/src/addons.ts`) |
+| Edge | From | To (in this repo's `cartograph.json`) |
 | --- | --- | --- |
 | `lands_as` | tool, MCP server, A2A agent | `cqrs.command`, `kafka.topic` |
 | `reads_from` | tool, retriever, MCP server | `cqrs.query`, `cqrs.projection` |

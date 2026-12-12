@@ -1,4 +1,6 @@
-import type { AddOn, RenderHints } from "@cartograph/core";
+import type { AddOn, AddOnPackage, RenderHints } from "@cartograph/core";
+import { z } from "zod";
+import { cqrsReliability } from "./reliability.ts";
 import { type Bridges, K, edgeTypes, elementTypes } from "./kinds.ts";
 import { rules } from "./rules.ts";
 import { tools } from "./tools.ts";
@@ -37,7 +39,7 @@ const render: RenderHints = {
 
 /**
  * The CQRS add-on. `bridges` names the physical kinds a message can travel on and a model can be
- * saved in; the composition root passes them, so CQRS never imports a physical add-on.
+ * saved in; the workspace's cartograph.json passes them, so CQRS never imports a physical add-on.
  */
 export const cqrs = (bridges: Bridges = {}): AddOn => ({
   id: "cqrs",
@@ -52,3 +54,17 @@ export const cqrs = (bridges: Bridges = {}): AddOn => ({
   importers: [{ id: "cqrs.axon", doc: "Later: read command handlers, event handlers and sagas from an Axon or Akka application." }],
   exporters: [],
 });
+
+const Kinds = z.array(z.string().regex(/^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/, "a full kind, e.g. kafka.topic"));
+
+/**
+ * The package as a host loads it. Its options are the bridges: which kinds of other add-ons an event
+ * is published on (`channels`) and a projection is stored in (`stores`), named in cartograph.json.
+ */
+export const cartograph: AddOnPackage<Bridges> = {
+  contract: 1,
+  id: "cqrs",
+  options: z.object({ channels: Kinds.optional(), stores: Kinds.optional() }).strict(),
+  create: (bridges) => cqrs(bridges),
+  contributes: { "reliability.adapter": cqrsReliability },
+};

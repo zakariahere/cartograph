@@ -1,5 +1,15 @@
 {
   "models": "docs/architecture",
   "opLog": ".cartograph",
-  "addons": ["kafka", "mongo", "cqrs", "agents", "reliability"]
+  "addons": {
+    "kafka": {},
+    "mongo": {},
+    "cqrs": { "channels": ["kafka.topic"], "stores": ["mongo.collection"] },
+    "agents": {
+      "effects": ["cqrs.command", "kafka.topic"],
+      "reads": ["cqrs.query", "cqrs.projection"],
+      "triggers": ["cqrs.event", "kafka.topic"]
+    },
+    "reliability": {}
+  }
 }
