@@ -24,6 +24,9 @@ export const K = {
   authVia: "agents.auth_via",
   evaluates: "agents.evaluates",
   tracedBy: "agents.traced_by",
+  landsAs: "agents.lands_as",
+  readsFrom: "agents.reads_from",
+  wokenBy: "agents.woken_by",
 } as const;
 
 export const PATTERNS = ["react", "rewoo", "reasoning", "tool-calling", "responses", "router", "sequential", "parallel"] as const;
@@ -221,4 +224,29 @@ export const edgeTypes: EdgeType[] = [
   { kind: K.authVia, doc: "Calls to it authenticate with this.", from: [K.mcp, K.remote, K.tool, K.llm, K.retriever], to: [K.auth] },
   { kind: K.evaluates, doc: "This evaluation scores that agent.", from: [K.evaluator], to: [K.agent] },
   { kind: K.tracedBy, doc: "This agent's runs are traced there.", from: caller, to: [K.tracer] },
+];
+
+/**
+ * Where an agent meets the systems around it. An agent's tool call lands somewhere: a command the
+ * domain decides on, a record on a topic. A read tool asks a query or a read model. An event-driven
+ * agent is woken by a message. Those are other add-ons' kinds, so whoever composes the add-ons names
+ * them, as CQRS does for its channels and stores, and this add-on never imports one.
+ */
+export interface Bridges {
+  /** What a tool's call lands as, e.g. a CQRS command or a Kafka topic. */
+  readonly effects?: readonly string[];
+  /** What a read tool reads, e.g. a CQRS query or read model. */
+  readonly reads?: readonly string[];
+  /** What wakes an agent, e.g. a CQRS event or a Kafka topic. */
+  readonly triggers?: readonly string[];
+}
+
+export const bridgeEdges = (b: Bridges): EdgeType[] => [
+  ...(b.effects?.length
+    ? [{ kind: K.landsAs, doc: "A call to this tool lands as that command, or as a record on that topic.", from: [K.tool, K.mcp, K.remote], to: [...b.effects] }]
+    : []),
+  ...(b.reads?.length ? [{ kind: K.readsFrom, doc: "This tool or retriever reads that query or read model.", from: [K.tool, K.retriever, K.mcp], to: [...b.reads] }] : []),
+  ...(b.triggers?.length
+    ? [{ kind: K.wokenBy, doc: "This agent is woken by that event or topic: it runs once per message, as a consumer does.", from: [K.agent], to: [...b.triggers] }]
+    : []),
 ];

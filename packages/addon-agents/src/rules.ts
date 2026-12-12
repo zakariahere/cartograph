@@ -11,6 +11,17 @@ const ids = (xs: readonly Element[]) => xs.map((x) => x.id).join(", ");
 export const TOOL_LIMIT = 20;
 /** A loop cap above this is a cap in name only. */
 export const CAP_LIMIT = 30;
+/**
+ * How long a consumer may hold a message before the broker hands it to someone else: Kafka's
+ * max.poll.interval.ms is 5 minutes by default, and SQS or Service Bus locks are shorter.
+ */
+export const REDELIVERY_WINDOW = 5 * 60_000;
+
+/** Everything an agent can reach, through inner agents and router branches. */
+const reach = (m: Model, id: string, seen = new Set<string>()): Element[] =>
+  seen.has(id)
+    ? []
+    : (seen.add(id), callees(m, id).flatMap((c) => (c.kind === K.agent ? reach(m, c.id, seen) : [c])));
 
 const finding = (rule: string, severity: Severity, subjects: string[], message: string, fix?: string): Finding => ({
   severity,
@@ -381,6 +392,53 @@ export const rules: Rule[] = [
             `a lower cap, shorter timeouts, or a plan-first pattern (rewoo) with fewer LLM round trips`,
           ),
         ];
+      }),
+  },
+  {
+    id: "agents.redelivery",
+    doc:
+      "An agent woken by a message is a consumer. If its worst case is longer than the broker lets a consumer hold a message " +
+      "(Kafka's max.poll.interval.ms, 5 minutes by default), the message goes to another instance and the agent runs twice.",
+    check: (m, ctx) =>
+      els(m, K.agent).flatMap((a) => {
+        const triggers = out(m, a.id, K.wokenBy);
+        if (triggers.length === 0) return [];
+        const b = budget(m, ctx, a.id);
+        if (b.ms !== undefined && b.ms <= REDELIVERY_WINDOW) return [];
+        const writes = effectOf(m, ctx, a) !== "read";
+        const how = b.ms === undefined ? "has no provable worst case" : b.ms === Infinity ? "has no worst case at all" : `may run ${fmt(b.ms)}`;
+        return [
+          finding(
+            "agents.redelivery",
+            writes ? "error" : "warn",
+            [a.id, ...triggers.map((t) => t.id)],
+            `${a.id} is woken by ${ids(triggers)} and ${how}: past ${fmt(REDELIVERY_WINDOW)} the consumer is dropped from its group, the offset is never committed and another instance runs the same message${writes ? ", writes included" : ""}`,
+            `acknowledge fast and run ${a.id} off a stored task (claim check), or cap its loop and timeouts to fit ${fmt(REDELIVERY_WINDOW)}`,
+          ),
+        ];
+      }),
+  },
+  {
+    id: "agents.at-least-once",
+    doc:
+      "A message is delivered at least once, so an agent it wakes can run twice. Every write that agent can make into the systems " +
+      "around it (a command, a record on a topic) needs an idempotency key, or the duplicate goes through.",
+    check: (m, ctx) =>
+      els(m, K.agent).flatMap((a) => {
+        const triggers = out(m, a.id, K.wokenBy);
+        if (triggers.length === 0) return [];
+        return reach(m, a.id)
+          .filter((t) => out(m, t.id, K.landsAs).length > 0 && effectOf(m, ctx, t) !== "read" && ctx.props(t).idempotent !== true)
+          .map((t) => {
+            const lands = out(m, t.id, K.landsAs);
+            return finding(
+              "agents.at-least-once",
+              effectOf(m, ctx, t) === "irreversible" ? "error" : "warn",
+              [a.id, t.id, ...lands.map((l) => l.id)],
+              `${ids(triggers)} reaches ${a.id} at least once, and ${t.id} lands as ${ids(lands)} with no idempotency key: a redelivered message, or a retried tool call, does it twice`,
+              `idempotent=true on ${t.id}, keyed by the message id, so ${ids(lands)} drops the duplicate (an idempotent receiver)`,
+            );
+          });
       }),
   },
 ];
