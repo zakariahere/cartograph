@@ -48,25 +48,32 @@ export interface LoadOptions {
   /** The host's naming convention, used unless cartograph.json names a package for that id. */
   readonly packageOf: (id: string) => string;
   readonly importer?: PackageImporter;
+  /**
+   * Also look in the workspace's own node_modules. Off unless the person running Cartograph turns
+   * it on (the host reads it from their environment, never from the repo): a cloned repo can commit
+   * a node_modules folder, and opening it must not run code it brought.
+   */
+  readonly fromWorkspace?: boolean;
 }
 
 /**
- * Next to the host first (a workspace of this repo, or a global install that ships add-ons),
- * then from the workspace's own node_modules (an add-on installed as a dev dependency of a project).
+ * Next to the host: what the person installed with Cartograph. With `fromWorkspace`, then from the
+ * workspace's own node_modules (an add-on installed as a dev dependency of the project).
  */
 export const defaultImporter =
-  (root: string): PackageImporter =>
+  (root: string, fromWorkspace = false): PackageImporter =>
   async (pkg) => {
     try {
       return await import(pkg);
     } catch (e) {
       if ((e as { code?: string }).code !== "ERR_MODULE_NOT_FOUND") throw e;
-      const fromRoot = createRequire(join(root, "package.json"));
+      const missing = `${CONFIG_FILE}: add-on package "${pkg}" is not installed next to Cartograph. Install it there`;
+      if (!fromWorkspace) throw new Error(`${missing}, or install it in this workspace and allow workspace add-ons where you run Cartograph.`);
       let file: string;
       try {
-        file = fromRoot.resolve(pkg);
+        file = createRequire(join(root, "package.json")).resolve(pkg);
       } catch {
-        throw new Error(`${CONFIG_FILE}: add-on package "${pkg}" is not installed. Install it next to Cartograph or in this workspace (npm i -D ${pkg}).`);
+        throw new Error(`${missing} or in this workspace (npm i -D ${pkg}).`);
       }
       return await import(pathToFileURL(file).href);
     }
@@ -81,7 +88,7 @@ const isPackage = (v: unknown): v is AddOnPackage =>
  * another contract, or options it does not accept.
  */
 export const loadAddOns = async (root: string, config: WorkspaceConfig, opts: LoadOptions): Promise<AddOn[]> => {
-  const importer = opts.importer ?? defaultImporter(root);
+  const importer = opts.importer ?? defaultImporter(root, opts.fromWorkspace);
   const pkgs: AddOnPackage[] = [];
   for (const id of config.addons) {
     const name = config.addonPackages?.[id] ?? opts.packageOf(id);

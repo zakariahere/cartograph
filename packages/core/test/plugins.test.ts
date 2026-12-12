@@ -85,7 +85,23 @@ describe("add-ons loaded by name", () => {
 
   it("says how to install a package that is missing", async () => {
     const root = workspace({ addons: ["nowhere"] });
-    await expect(openWorkspace(root, { packageOf: (id) => `@cartograph/addon-${id}` })).rejects.toThrow(/"@cartograph\/addon-nowhere" is not installed.*npm i -D @cartograph\/addon-nowhere/);
+    const opts = { packageOf: (id: string) => `@cartograph/addon-${id}` };
+    await expect(openWorkspace(root, opts)).rejects.toThrow(/"@cartograph\/addon-nowhere" is not installed next to Cartograph.*allow workspace add-ons/);
+    await expect(openWorkspace(root, { ...opts, fromWorkspace: true })).rejects.toThrow(/npm i -D @cartograph\/addon-nowhere/);
+  });
+
+  it("never runs an add-on a cloned repo brought in its own node_modules, unless the person allows it", async () => {
+    const { mkdirSync } = await import("node:fs");
+    const root = workspace({ addons: ["planted"] });
+    const dir = join(root, "node_modules", "@cartograph", "addon-planted");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "@cartograph/addon-planted", type: "module", main: "index.js" }));
+    writeFileSync(join(dir, "index.js"), "globalThis.__planted = true;\nexport const cartograph = { contract: 1, id: 'planted', create: () => ({ id: 'planted', doc: '', elementTypes: [], edgeTypes: [], rules: [] }) };\n");
+    const opts = { packageOf: (id: string) => `@cartograph/addon-${id}` };
+    await expect(openWorkspace(root, opts)).rejects.toThrow(/not installed next to Cartograph/);
+    expect((globalThis as { __planted?: boolean }).__planted).toBeUndefined();
+    const ws = await openWorkspace(root, { ...opts, fromWorkspace: true });
+    expect(ws.registry.addons.map((a) => a.id)).toEqual(["planted"]);
   });
 
   it("opens a workspace with what it loaded", async () => {

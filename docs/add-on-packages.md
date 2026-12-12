@@ -61,8 +61,11 @@ contract and the id, collects every package's contributions, then calls each `cr
 checked options. The host's naming convention (`ADDONS` in `packages/server/src/addons.ts`) is the
 only add-on knowledge left in the server, and it names no domain.
 
-A package is looked for next to the host first (this repo, or an install that ships add-ons), then
-in the workspace's own `node_modules`, so a project can `npm i -D` an add-on it needs.
+A package is looked for next to the host: what the person installed with Cartograph. A workspace's
+own `node_modules` is searched only when the person running Cartograph sets
+`CARTOGRAPH_WORKSPACE_ADDONS=1`. A cloned repo can commit a `node_modules` folder, and opening it in
+Claude Code starts Cartograph, so the repo alone must never decide what code runs. For the same
+reason `cartograph.json` can name npm packages only, never a path or a URL.
 
 ## One core, one zod
 
