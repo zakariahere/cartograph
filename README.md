@@ -13,9 +13,16 @@ at the composition root, so no add-on names another ([docs/cqrs-and-mongo.md](do
 The agents add-on designs AI agent systems with NeMo Agent Toolkit concepts: ReAct, ReWOO,
 reasoning and router agents, MCP and A2A, memory, evaluation and tracing ([docs/agent-design.md](docs/agent-design.md)).
 
-![The example model, exported to Excalidraw](docs/architecture/shop.png)
+![The rebooking desk in the live view: the triage agent is selected, and the agents add-on reports that it is a Kafka consumer that can run past its session timeout and repeat an irreversible voucher](docs/images/router-is-a-consumer.png)
+
+<sub>The rebooking desk from [Your agent is a Kafka consumer](https://blog.zakaria.lu/your-agent-is-a-kafka-consumer). The triage agent is a router woken by a Kafka event, so the agents add-on asks the questions you would ask of any consumer: what happens on redelivery, and what if it runs past the session timeout.</sub>
 
 ## The live view
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/map-dark.png">
+  <img alt="The whole rebooking-agents model in the live view: flight ops on event sourcing, a content-based router agent, specialist agents, the booking domain on CQRS, the AI platform and the Kafka channels" src="docs/images/map-light.png" width="720">
+</picture>
 
 The process that serves Claude also serves a web view of the model, at http://127.0.0.1:7420/.
 Ask Claude to change the design and the page follows a second later: changed boxes flash, the
@@ -27,6 +34,8 @@ findings update, and the Activity tab shows the op lines with who made them. Whe
 - **Browse by group.** Pick a group to see it with its direct neighbours faded in around it.
 - **Inspect.** Click a box for its kind, props (schema defaults marked), connections and findings
   with the fix. Click an arrow for the edge.
+
+  ![Passenger care, a ReAct agent, selected: only what it touches stays lit, and the reliability lens lists the calls with no circuit breaker and the retry that is not idempotent](docs/images/react-agent-close-up.png)
 - **Model by hand, in kinds.** Drag a kind from the Add palette (each add-on offers its own, with sane
   starter props) onto a group, drag from a box's right edge to another box to connect them (only the
   edge kinds the add-ons allow are offered), Del to delete, Ctrl+Z / Ctrl+Shift+Z for your own edits.
