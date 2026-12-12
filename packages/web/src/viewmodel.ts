@@ -44,6 +44,8 @@ export const toModelView = (reg: Registry, m: Model): ModelView => {
       addon: addonOf(kind),
       reverse: style.reverse ?? false,
       dashed: style.dashed ?? false,
+      from: reg.edgeType(kind)?.from ?? [],
+      to: reg.edgeType(kind)?.to ?? [],
     };
   }
   const element = (el: Element) => ({
@@ -77,6 +79,15 @@ export const toModelView = (reg: Registry, m: Model): ModelView => {
     kinds,
     edgeKinds,
     addons: reg.addons.map((a) => ({ id: a.id, doc: a.doc })),
+    palette: reg.palette.map((p) => ({
+      addon: p.addon,
+      items: p.entries.map((e) => ({
+        kind: e.kind,
+        label: e.label ?? kinds[e.kind]?.label ?? reg.shortKind(e.kind),
+        hint: e.hint ?? reg.elementType(e.kind)?.doc ?? "",
+        props: { ...(e.props ?? {}) },
+      })),
+    })),
   };
 };
 

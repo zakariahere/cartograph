@@ -1,4 +1,4 @@
-import type { AddOn, RenderHints } from "@cartograph/core";
+import type { AddOn, PaletteEntry, RenderHints } from "@cartograph/core";
 import { K, edgeTypes, elementTypes } from "./kinds.ts";
 import { rules } from "./rules.ts";
 import { tools } from "./tools.ts";
@@ -25,6 +25,9 @@ const render: RenderHints = {
   },
 };
 
+/** An index needs its keys: it starts on _id, to be replaced by the access pattern's Equality, Sort, Range fields. */
+const palette: PaletteEntry[] = [{ kind: K.index, hint: "Set keys in Equality, Sort, Range order, e.g. partnerId:1, createdAt:-1.", props: { keys: "_id:1" } }];
+
 export const mongo: AddOn = {
   id: "mongo",
   doc:
@@ -35,6 +38,7 @@ export const mongo: AddOn = {
   rules,
   tools,
   render,
+  palette,
   importers: [{ id: "mongo.introspect", doc: "Later: read collections, indexes and sampled document shapes from a live database." }],
   exporters: [{ id: "mongo.indexes", doc: "Later: write createIndex commands for the modelled indexes." }],
 };

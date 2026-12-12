@@ -8,6 +8,7 @@ import {
   type Finding,
   type KindStyle,
   type Overlay,
+  type PaletteEntry,
   type Rule,
   type RuleCtx,
   type ToolSpec,
@@ -36,6 +37,7 @@ export class Registry {
   private readonly edgeTypes = new Map<string, EdgeType>();
   private readonly shortKinds = new Map<string, string>();
   private readonly facets = new Map<string, Facet>();
+  private readonly palettes: { readonly addon: string; readonly entries: readonly PaletteEntry[] }[] = [];
 
   constructor(addons: readonly AddOn[]) {
     this.addons = addons;
@@ -58,6 +60,7 @@ export class Registry {
       for (const t of a.tools ?? [])
         if (!t.name.startsWith(`${a.id}_`)) throw new Error(`add-on "${a.id}": tool "${t.name}" must start with "${a.id}_"`);
     }
+    for (const a of addons) this.palettes.push({ addon: a.id, entries: this.paletteOf(a) });
     // Drop the namespace in output when the bare name is unambiguous.
     const all = [...this.elementTypes.keys(), ...this.edgeTypes.keys()];
     const bare = (k: string) => k.slice(k.indexOf(".") + 1);
@@ -65,6 +68,29 @@ export class Registry {
       const clash = all.filter((o) => bare(o) === bare(k)).length > 1;
       this.shortKinds.set(k, clash ? k : bare(k));
     }
+  }
+
+  /**
+   * An add-on's palette in the order it declares its kinds: its own entries for a kind (several make
+   * variants, e.g. a ReAct agent and a router), else one bare entry when the schema needs nothing.
+   */
+  private paletteOf(a: AddOn): PaletteEntry[] {
+    for (const p of a.palette ?? []) {
+      const t = this.elementTypes.get(p.kind);
+      if (!t || !a.elementTypes.includes(t)) throw new Error(`add-on "${a.id}": palette kind "${p.kind}" is not one of its element kinds`);
+      const errs = this.checkProps(p.kind, t.props, p.props ?? {});
+      if (errs.length > 0) throw new Error(`add-on "${a.id}": palette entry ${p.label ?? p.kind} is refused by its own schema: ${errs.join("; ")}`);
+    }
+    return a.elementTypes.flatMap((t) => {
+      const listed = (a.palette ?? []).filter((p) => p.kind === t.kind);
+      if (listed.length > 0) return listed;
+      return t.props.strict().safeParse({}).success ? [{ kind: t.kind }] : [];
+    });
+  }
+
+  /** What a person can add by hand, per enabled add-on. Add-ons with nothing to add are left out. */
+  get palette(): readonly { readonly addon: string; readonly entries: readonly PaletteEntry[] }[] {
+    return this.palettes.filter((p) => p.entries.length > 0);
   }
 
   elementType(kind: string): ElementType | undefined {

@@ -43,6 +43,29 @@ describe("registry", () => {
   });
 });
 
+describe("palette", () => {
+  const sized = { ...boxes, elementTypes: [{ ...boxes.elementTypes[0]!, props: z.object({ size: z.int().min(1) }) }, boxes.elementTypes[1]!] };
+
+  it("offers every kind whose schema needs nothing, in declaration order", () => {
+    expect(new Registry([boxes]).palette).toEqual([{ addon: "demo", entries: [{ kind: "demo.box" }, { kind: "demo.bin" }] }]);
+  });
+
+  it("leaves out a kind that needs a value, until the add-on lists it with starter props, variants included", () => {
+    expect(new Registry([sized]).palette[0]!.entries).toEqual([{ kind: "demo.bin" }]);
+    const listed = { ...sized, palette: [{ kind: "demo.box", label: "small box", props: { size: 1 } }, { kind: "demo.box", label: "big box", props: { size: 9 } }] };
+    expect(new Registry([listed]).palette[0]!.entries.map((e) => e.label ?? e.kind)).toEqual(["small box", "big box", "demo.bin"]);
+  });
+
+  it("refuses an entry its own schema would refuse, or a kind that is not the add-on's", () => {
+    expect(() => new Registry([{ ...sized, palette: [{ kind: "demo.box", props: { size: 0 } }] }])).toThrow(/refused by its own schema/);
+    expect(() => new Registry([{ ...boxes, palette: [{ kind: "other.box" }] }])).toThrow(/not one of its element kinds/);
+  });
+
+  it("leaves out an add-on with nothing to add", () => {
+    expect(new Registry([boxes, { ...notes, elementTypes: [] }]).palette.map((p) => p.addon)).toEqual(["demo"]);
+  });
+});
+
 describe("facets", () => {
   const reg = new Registry([boxes, notes]);
   const m = replay("m", seed.map((op, i) => ({ seq: i + 1, opId: `o${i}`, txId: "t", baseVersion: 0, author: "t", at: "2026-01-01T00:00:00Z", op })));

@@ -77,14 +77,33 @@ A thread is pinned by id. Renames do not move it. When its element is removed th
 marked detached, with the name it had when it was written: the reason something was removed is
 often in that thread.
 
-### The page edits names and values, not structure
+### People model by hand, in kinds, not shapes
 
-The page can rename elements and groups and change property values, in the inspector. Each save is
-an op under your name, carrying the version you looked at; it goes through the same schema checks as
-Claude's edits, and a conflict reloads the model and says so. The page cannot add, link or remove
-anything: structure is a modelling act. Drawing boxes and arrows is how a design turns into a Mural
-board that no rule can read. Fixing `members=4` to `members=3` while you discuss it is not modelling;
-it is a typo fix, and making someone ask Claude for it is friction for nothing.
+The page writes the same ops as Claude's tools (put, link, remove, group, set, rename), under your
+name, carrying the version you looked at. The registry checks each one exactly as it checks Claude's,
+and a conflict (409) reloads the model and says so. What it never offers is a free shape: drawing
+boxes and arrows is how a design turns into a Mural board that no rule can read.
+
+- **Palette.** Each add-on lists what can be added, with starter props it vouches for
+  (`AddOn.palette`): a Kafka topic starts with three replicas and two in sync, a tool comes as read,
+  write or irreversible. The registry checks every entry against its kind's schema at start, so the
+  palette cannot offer an element that would be refused. A kind whose schema needs nothing gets an
+  entry without being listed. The core still knows no domain: it only checks entries.
+- **Drop sets the group, nothing else.** The model has no coordinates; ELK lays it out. Where you drop
+  something picks the innermost group under it. The name is asked first, because the id comes from it
+  and ids stay in Git diffs forever.
+- **Connect by dragging** from a box's right edge to another box. The kinds on offer come from the
+  edge types' `from`/`to`, read in the direction the data flows, the way the arrows on the map are
+  drawn: topic → consumer group means "the group consumes the topic", consumer group → topic means
+  "the topic is its DLQ". Several kinds fit: a menu in the model's words. None fits: it says so.
+  While you drag, the boxes that would take the connection stay lit.
+- **Delete** (Del, or the inspector) removes an element with its edges, edges first, as
+  `model_remove` does. A group goes once it is empty. **Move** is a put of the same element into
+  another group; the server refuses a put that would change an element's kind.
+- **Undo is yours only.** Ctrl+Z / Ctrl+Shift+Z replay the inverse ops of this tab's own steps,
+  property edits included, against the latest version. They never undo Claude's or a colleague's
+  work: in a shared room that would be a silent revert. History is per tab and per model, and goes
+  with a reload. A step that no longer applies (someone removed what it needs) is dropped with a word.
 
 ### Claude takes part, and its edits replay
 
@@ -104,7 +123,8 @@ that exist in the model become its selection, the last one its cursor, and the t
   leaves an HttpOnly, SameSite=Strict cookie. The link is printed at start.
 - **No forged posts.** Writes must be `application/json` (which forces a CORS preflight that this
   server never answers) and come from the view's own origin when they carry one. Only presence,
-  laser, comments and the two page ops are writable over HTTP.
+  laser, comments and page ops are writable over HTTP, and page ops are the tools' own ops, checked by
+  the same registry, with a link's id fixed to from>kind>to.
 - **Nobody speaks as Claude.** Display names are letters, digits, spaces and `. ' _ -`; "Claude",
   the configured author, "import" and "external" are reserved, compared after NFKC folding. Comments
   written through Claude's tools carry an agent flag the page never sets.

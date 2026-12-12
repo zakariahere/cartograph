@@ -1,4 +1,4 @@
-import type { AddOn, RenderHints } from "@cartograph/core";
+import type { AddOn, PaletteEntry, RenderHints } from "@cartograph/core";
 import { K, edgeTypes, elementTypes } from "./kinds.ts";
 import { rules } from "./rules.ts";
 import { tools } from "./tools.ts";
@@ -24,6 +24,13 @@ const render: RenderHints = {
   },
 };
 
+/** A topic starts as production would want it: three replicas, two in sync. The rules say the rest. */
+const palette: PaletteEntry[] = [
+  { kind: K.topic, props: { partitions: 6, "replication.factor": 3, "min.insync.replicas": 2 } },
+  { kind: K.connector, label: "source connector", hint: "Kafka Connect, reading from another system into topics.", props: { type: "source" } },
+  { kind: K.connector, label: "sink connector", hint: "Kafka Connect, writing topics out to another system.", props: { type: "sink" } },
+];
+
 export const kafka: AddOn = {
   id: "kafka",
   doc: "Kafka topology: clusters, topics, producers, consumer groups, connectors and Streams apps, with durability, ordering and failure-handling rules.",
@@ -32,6 +39,7 @@ export const kafka: AddOn = {
   rules,
   tools,
   render,
+  palette,
   importers: [],
   exporters: [],
 };

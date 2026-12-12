@@ -227,14 +227,49 @@ describe("edits from the page", () => {
     expect(stale).toMatchObject({ status: 409, body: { ok: false, version: v + 2 } });
   });
 
-  it("structure is not the page's job: put, link and remove are refused", async () => {
+  it("adds, connects, moves and deletes with the same ops as Claude's tools, checked the same way", async () => {
+    const { ws, ui } = await setup();
+    const zak = await Tab.join(ui, "Zak");
+    const ops = (baseVersion: number, list: unknown[]) => post(ui, "/api/models/shop/ops", { baseVersion, ops: list }, as(zak));
+    let v = (await ws.model("shop")).version;
+    const added = await ops(v, [
+      { op: "group", id: "refunds", name: "Refunds" },
+      { op: "put", id: "refund-requested", kind: "kafka.topic", name: "Refund requested", props: { partitions: 6, "replication.factor": 3 }, group: "refunds" },
+      { op: "link", id: "order-svc>kafka.produces>refund-requested", kind: "kafka.produces", from: "order-svc", to: "refund-requested" },
+    ]);
+    expect(added).toEqual({ status: 200, body: { ok: true, version: v + 3 } });
+    v += 3;
+    const m = await ws.model("shop");
+    expect(m.elements.get("refund-requested")).toMatchObject({ group: "refunds" });
+    expect(m.edges.has("order-svc>kafka.produces>refund-requested")).toBe(true);
+    expect((await ws.log("shop")).at(-1)).toMatchObject({ author: "Zak" });
+
+    // the add-on decides what may connect: a topic does not produce to a producer
+    const wrong = await ops(v, [{ op: "link", id: "refund-requested>kafka.produces>order-svc", kind: "kafka.produces", from: "refund-requested", to: "order-svc" }]);
+    expect(wrong.status).toBe(422);
+    // a move is a put of the same kind; a put cannot turn a topic into something else
+    expect((await ops(v, [{ op: "put", id: "refund-requested", kind: "kafka.topic", name: "Refund requested", props: { partitions: 6, "replication.factor": 3 } }])).status).toBe(200);
+    v += 1;
+    expect((await ws.model("shop")).elements.get("refund-requested")!.group).toBeUndefined();
+    expect((await ops(v, [{ op: "put", id: "refund-requested", kind: "kafka.producer", name: "x", props: {} }])).status).toBe(422);
+
+    // an element goes with its edges, edges first; a group only once it is empty
+    expect((await ops(v, [{ op: "remove", id: "refund-requested" }])).status).toBe(422);
+    const gone = await ops(v, [{ op: "remove", id: "order-svc>kafka.produces>refund-requested" }, { op: "remove", id: "refund-requested" }, { op: "remove", id: "refunds" }]);
+    expect(gone.status).toBe(200);
+    expect((await ws.model("shop")).elements.has("refund-requested")).toBe(false);
+  });
+
+  it("refuses a link whose id is not from>kind>to, and a stale structural edit", async () => {
     const { ws, ui } = await setup();
     const zak = await Tab.join(ui, "Zak");
     const v = (await ws.model("shop")).version;
-    for (const op of [{ op: "remove", id: "orders" }, { op: "put", id: "x", kind: "kafka.topic", name: "x", props: {} }]) {
-      expect((await post(ui, "/api/models/shop/ops", { baseVersion: v, ops: [op] }, as(zak))).status).toBe(400);
-    }
-    expect((await ws.model("shop")).version).toBe(v);
+    const link = { op: "link", id: "my-arrow", kind: "kafka.produces", from: "order-svc", to: "orders" };
+    expect((await post(ui, "/api/models/shop/ops", { baseVersion: v, ops: [link] }, as(zak))).status).toBe(400);
+    await ws.commit("shop", [{ op: "rename", id: "orders", name: "Orders" }], "claude");
+    const stale = await post(ui, "/api/models/shop/ops", { baseVersion: v, ops: [{ op: "remove", id: "orders" }] }, as(zak));
+    expect(stale.status).toBe(409);
+    expect((await ws.model("shop")).elements.has("orders")).toBe(true);
   });
 });
 

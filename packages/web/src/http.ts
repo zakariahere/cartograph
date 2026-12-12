@@ -166,18 +166,33 @@ const parse = <T>(schema: z.ZodType<T>, body: unknown): T => {
 };
 
 const Scalar = z.union([z.string().max(2000), z.number().finite(), z.boolean()]);
+const Id = z.string().min(1).max(200);
+const Name = z.string().trim().min(1).max(120);
+const PropMap = z.record(z.string().min(1).max(120), Scalar);
+/**
+ * The page writes the same ops as Claude's tools: the registry checks kinds, schemas and which kinds
+ * an edge may join, the core checks the structure, and baseVersion turns a race into a 409.
+ * 200 ops leaves room for removing a busy element with all its edges.
+ */
 const PageOps = z
   .object({
     baseVersion: z.number().int().min(0),
     ops: z
       .array(
         z.discriminatedUnion("op", [
-          z.object({ op: z.literal("set"), id: z.string().min(1).max(200), key: z.string().min(1).max(120), value: Scalar.nullable() }).strict(),
-          z.object({ op: z.literal("rename"), id: z.string().min(1).max(200), name: z.string().trim().min(1).max(120) }).strict(),
+          z.object({ op: z.literal("set"), id: Id, key: z.string().min(1).max(120), value: Scalar.nullable() }).strict(),
+          z.object({ op: z.literal("rename"), id: Id, name: Name }).strict(),
+          z.object({ op: z.literal("put"), id: Id, kind: z.string().min(1).max(120), name: Name, props: PropMap, group: Id.optional() }).strict(),
+          z
+            .object({ op: z.literal("link"), id: z.string().min(1).max(450), kind: z.string().min(1).max(120), from: Id, to: Id, props: PropMap.optional() })
+            .strict()
+            .refine((l) => l.id === `${l.from}>${l.kind}>${l.to}`, "a link's id is from>kind>to"),
+          z.object({ op: z.literal("remove"), id: z.string().min(1).max(450) }).strict(),
+          z.object({ op: z.literal("group"), id: Id, name: Name, parent: Id.optional() }).strict(),
         ]),
       )
       .min(1)
-      .max(20),
+      .max(200),
   })
   .strict();
 const NewComment = z.object({ text: z.string().min(1).max(MAX_COMMENT), on: z.string().min(1).max(200).optional() }).strict();
@@ -338,6 +353,10 @@ export const startWebServer = async (opts: WebOptions): Promise<WebServer> => {
       const { model } = await modelOf(name);
       if (parts[2] === "ops" && parts.length === 3) {
         const b = parse(PageOps, await readJson(req));
+        // a put on an existing element moves it; changing its kind would strand its edges and props
+        for (const op of b.ops)
+          if (op.op === "put" && model.elements.has(op.id) && model.elements.get(op.id)!.kind !== op.kind)
+            throw new HttpError(422, `"${op.id}" is a ${model.elements.get(op.id)!.kind}: remove it and add a ${op.kind} instead`);
         const r = await ws.commit(name, b.ops as Op[], author, b.baseVersion);
         if (r.ok) return json(res, 200, { ok: true, version: r.model.version });
         return json(res, r.version !== b.baseVersion ? 409 : 422, { ok: false, version: r.version, errors: r.errors });

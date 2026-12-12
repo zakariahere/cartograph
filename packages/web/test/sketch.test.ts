@@ -17,8 +17,9 @@ const model: ModelView = {
     "kafka.topic": { kind: "kafka.topic", short: "topic", label: "topic", doc: "", addon: "kafka", shape: "rectangle" },
     "kafka.producer": { kind: "kafka.producer", short: "producer", label: "producer", doc: "", addon: "kafka", shape: "rectangle" },
   },
-  edgeKinds: { "kafka.produces": { kind: "kafka.produces", short: "produces", label: "produces", doc: "", addon: "kafka", reverse: false, dashed: false } },
+  edgeKinds: { "kafka.produces": { kind: "kafka.produces", short: "produces", label: "produces", doc: "", addon: "kafka", reverse: false, dashed: false, from: ["kafka.producer"], to: ["kafka.topic"] } },
   addons: [],
+  palette: [],
 };
 
 const call = (tool: string, input: unknown, done = false, result?: CallView["result"]): CallView => ({ call: "c", tool, input, done, ...(result ? { result } : {}) });
