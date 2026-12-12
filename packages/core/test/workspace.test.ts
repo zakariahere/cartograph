@@ -236,7 +236,7 @@ describe("workspace", () => {
 
 describe("workspace config", () => {
   it("refuses folders outside the workspace root", async () => {
-    for (const bad of [{ models: "../elsewhere" }, { opLog: "C:/Windows/Temp" }, { opLog: "/tmp/x" }]) {
+    for (const bad of [{ models: "../elsewhere" }, { opLog: "C:/Windows/Temp" }, { opLog: "/tmp/x" }, { models: "..\\elsewhere" }, { opLog: "C:elsewhere" }]) {
       const root = tmpRoot();
       writeFileSync(join(root, "cartograph.json"), JSON.stringify({ addons: ["demo"], ...bad }));
       await expect(Workspace.open(root, [boxes])).rejects.toThrow(/inside the workspace/);
