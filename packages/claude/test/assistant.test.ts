@@ -251,7 +251,7 @@ describe("settings and credentials", () => {
   it("hands Claude the MCP tools with their JSON schemas, defaults optional", () => {
     const tools = toApiTools(coreTools);
     const get = tools.find((t) => t.spec.name === "model_get")!;
-    expect(get.param.input_schema.required).toEqual(["id"]);
+    expect(get.decl.parameters.required).toEqual(["id"]);
     expect(get.schema.parse({ id: "x" })).toEqual({ id: "x", depth: 1 });
   });
 });

@@ -21,6 +21,8 @@ export interface WorkspaceConfig {
   readonly addons: readonly string[];
   /** Claude in the web view: which model and how hard it thinks. Unset fields take the defaults. */
   readonly claude?: ClaudeConfig;
+  /** The model behind the web view's agent, as a plugin. Unset: Claude, as `claude` says. */
+  readonly assistant?: AssistantConfig;
 }
 
 export type ClaudeEffort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -33,9 +35,43 @@ export interface ClaudeConfig {
   readonly maxTurns?: number;
 }
 
+/**
+ * Which provider answers in the room. This file comes from the repo, so it may only point at this
+ * machine: a remote endpoint, and any key, come from the environment of the person running it.
+ */
+export interface AssistantConfig {
+  /** "anthropic" (Claude, the default) or "openai" (any OpenAI-compatible server: Ollama, LM Studio, llama.cpp, vLLM). */
+  readonly provider: string;
+  /** The model id as that server names it, e.g. "qwen4:35b-a3b". */
+  readonly model?: string;
+  /** The server's OpenAI-compatible base URL, e.g. "http://127.0.0.1:11434/v1". Loopback only here. */
+  readonly baseUrl?: string;
+  readonly effort?: ClaudeEffort;
+  readonly maxTurns?: number;
+  /** Override the model profile: context window and output budget in tokens, sampling temperature. */
+  readonly contextWindow?: number;
+  readonly maxTokens?: number;
+  readonly temperature?: number;
+  /** The name the room shows, e.g. "Qwen". Defaults to the profile's. */
+  readonly label?: string;
+}
+
 export const DEFAULT_CONFIG: WorkspaceConfig = { models: "docs/architecture", opLog: ".cartograph", addons: [] };
 export const CONFIG_FILE = "cartograph.json";
 export const SNAPSHOT_EXT = ".cg.jsonl";
+
+/** http(s) on this machine only: what a file from the repo may point the agent at. */
+export const isLoopbackUrl = (u: string): boolean => {
+  try {
+    const url = new URL(u);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+    if (url.username || url.password) return false;
+    const h = url.hostname.toLowerCase();
+    return h === "localhost" || h === "[::1]" || /^127(\.\d{1,3}){3}$/.test(h);
+  } catch {
+    return false;
+  }
+};
 
 const ConfigSchema = z
   .object({
@@ -50,8 +86,26 @@ const ConfigSchema = z
       })
       .strict()
       .optional(),
+    assistant: z
+      .object({
+        provider: z.string().regex(/^[a-z][a-z0-9-]{1,30}$/, "a provider id, e.g. anthropic or openai"),
+        model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,120}$/, "a model id, e.g. qwen4:35b-a3b").optional(),
+        baseUrl: z
+          .string()
+          .refine(isLoopbackUrl, "a URL on this machine (http://127.0.0.1:…, http://localhost:…); set CARTOGRAPH_ASSISTANT_BASE_URL for anything else")
+          .optional(),
+        effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
+        maxTurns: z.number().int().min(1).max(100).optional(),
+        contextWindow: z.number().int().min(2048).max(10_000_000).optional(),
+        maxTokens: z.number().int().min(256).max(1_000_000).optional(),
+        temperature: z.number().min(0).max(2).optional(),
+        label: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,30}$/, "a short display name").optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
+
 
 /**
  * A config comes from the repo, so its folders must stay inside the workspace root on every
@@ -78,6 +132,7 @@ export const readConfig = async (root: string): Promise<WorkspaceConfig> => {
     opLog: insideRoot(root, c.opLog, "opLog"),
     addons: c.addons,
     ...(c.claude ? { claude: c.claude as ClaudeConfig } : {}),
+    ...(c.assistant ? { assistant: c.assistant as AssistantConfig } : {}),
   };
 };
 

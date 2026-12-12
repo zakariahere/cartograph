@@ -176,8 +176,15 @@ export interface ClaudeUsage {
 export interface ClaudeStatus {
   readonly model: string;
   readonly effort: string;
-  /** Where the API credentials come from. "none": nothing found yet, the panel says how to set them. */
-  readonly credentials: "env" | "profile" | "none";
+  /** The provider plugged in: "anthropic" (Claude) or "openai" (an OpenAI-compatible server). Absent means Claude. */
+  readonly provider?: string;
+  /** Who the room sees: "Claude", "Qwen". Absent means Claude. */
+  readonly name?: string;
+  /**
+   * Where the API credentials come from. "none": nothing found yet, the panel says how to set them.
+   * "local": a server on this machine that needs no key.
+   */
+  readonly credentials: "env" | "profile" | "local" | "none";
   /** The run in progress, if any: one at a time per room. */
   readonly busy?: { readonly run: string; readonly by: string };
   /** Whether this browser may start runs. Guests on the network watch: the host's key pays. */

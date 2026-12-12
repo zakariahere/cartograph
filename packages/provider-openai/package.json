@@ -1,0 +1,15 @@
+{
+  "name": "@cartograph/provider-openai",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@cartograph/core": "*",
+    "@cartograph/claude": "*",
+    "@cartograph/web": "*"
+  }
+}

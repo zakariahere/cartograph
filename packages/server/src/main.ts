@@ -9,6 +9,7 @@ import { exportTool } from "@cartograph/render-excalidraw";
 import { Hub, type LiveUi, RelayChannel, type ViewLink, agentPresence, findRoom, liveTools, startLiveUi } from "@cartograph/web";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { AVAILABLE_ADDONS } from "./addons.ts";
+import { authorFor, providerFor } from "./providers.ts";
 
 /**
  * Cartograph: the MCP server over stdio, and the live web view in the same process.
@@ -67,18 +68,24 @@ const main = async () => {
     process.stderr.write(`[cartograph] joined the live view at ${room.url}\n`);
   } else if (!uiOff) {
     const port = Number(arg("--ui-port") ?? process.env.CARTOGRAPH_UI_PORT ?? DEFAULT_UI_PORT);
-    // Claude in the room: the view's own agent loop, with the tools Claude Code gets over MCP.
+    // The agent in the room: the view's own agent loop, with the tools Claude Code gets over MCP,
+    // on the provider cartograph.json names (Claude unless it says otherwise).
     // Only the process that serves the view runs it; a process that joined a room has none.
+    const provider = await providerFor(workspace);
+    const assistantAuthor = authorFor(provider, author);
+    const assistantAgent = assistantAuthor === author ? agent : agentPresence(workspace, hub, assistantAuthor, provider.label);
     const assistant = new Assistant({
       workspace,
       tools: [...coreTools, ...commentTools, ...workspace.registry.tools, ...liveTools(() => view).filter((t) => t.name === "model_highlight")],
       instructions: INSTRUCTIONS,
-      author,
+      author: assistantAuthor,
+      provider,
       emit: (event) => hub.send({ type: "claude", event }),
       presence: hub,
-      onCall: agent.onCall,
+      onCall: assistantAgent.onCall,
     });
-    ui = await startLiveUi({ workspace, hub, assets: assetsDir(), port, lan: flag("--lan"), reservedNames: [author], assistant });
+    if (provider.id !== "anthropic") process.stderr.write(`[cartograph] assistant: ${provider.label} (${provider.model}) via ${provider.id}\n`);
+    ui = await startLiveUi({ workspace, hub, assets: assetsDir(), port, lan: flag("--lan"), reservedNames: [...new Set([author, assistantAuthor])], assistant });
     view = ui;
     process.stderr.write(`[cartograph] live view ${ui.url}\n`);
     if (ui.lanUrl) process.stderr.write(`[cartograph] on your network: ${ui.lanUrl}\n`);

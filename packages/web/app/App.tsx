@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ActivityEntry, ElementView, ModelView, PageOp, PeerState, Presence, ThreadView, WorkspaceInfo } from "../src/protocol.ts";
 import { api, useLive } from "./api.ts";
 import { Canvas, type Mark, type Selection } from "./canvas.tsx";
-import { ClaudeDock, claudeJustWrote, claudeStore, loadClaude, useClaude } from "./claude.tsx";
+import { ClaudeDock, agentName, claudeJustWrote, claudeStore, loadClaude, useClaude } from "./claude.tsx";
 import { Facepile, LaserIcon, NameDialog, isDetached } from "./collab.tsx";
 import { type Direction, type Layout, layoutFor, withoutLayers } from "./layout.ts";
 import { SignalPaths, ZBMonogram } from "./brand/identity.tsx";
@@ -649,7 +649,7 @@ export const App = () => {
               <SignalPaths pulse="loop" />
               <div className="cg-island__text">
                 <h2>Nothing modelled yet</h2>
-                <p>Ask Claude below to model your design, for example “model our order flow on Kafka”. Each element appears here the moment it is written.</p>
+                <p>Ask {agentName(claude)} below to model your design, for example “model our order flow on Kafka”. Each element appears here the moment it is written.</p>
               </div>
             </div>
           )}
@@ -659,7 +659,7 @@ export const App = () => {
               <div className="cg-island__text">
                 <h2>No model in this workspace</h2>
                 <p>
-                  Ask Claude to create one. It will be saved in <code className="bk-code">{ws.root}</code>.
+                  Ask {agentName(claude)} to create one. It will be saved in <code className="bk-code">{ws.root}</code>.
                 </p>
               </div>
             </div>

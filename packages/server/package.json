@@ -17,6 +17,7 @@
     "@cartograph/addon-reliability": "*",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@cartograph/web": "*",
-    "@cartograph/claude": "*"
+    "@cartograph/claude": "*",
+    "@cartograph/provider-openai": "*"
   }
 }

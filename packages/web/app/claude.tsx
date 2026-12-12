@@ -157,23 +157,23 @@ const Call = ({ c }: { c: CallView }) => {
   );
 };
 
-const OUTCOME: Record<string, string> = {
-  stopped: "Stopped.",
-  failed: "Something went wrong.",
-  refused: "Claude declined this one.",
-  limit: "Stopped at a limit.",
-};
+const outcomeText = (outcome: string, who: string): string =>
+  ({ stopped: "Stopped.", failed: "Something went wrong.", refused: `${who} declined this one.`, limit: "Stopped at a limit." })[outcome] ?? "";
+
+/** Who answers in the room: "Claude" unless another provider is plugged in. */
+export const agentName = (ui: ClaudeUi): string => ui.status?.name ?? "Claude";
 
 const Turn = ({ t, model, onGo, mine }: { t: TurnView; model?: ModelView; onGo: (id: string) => void; mine: boolean }) => {
   const running = !t.outcome;
   const lastEntry = t.entries[t.entries.length - 1];
+  const who = agentName(useClaude());
   return (
     <li className="cg-cl__turn">
       <p className={`cg-cl__ask${mine ? " is-mine" : ""}`}>
         <span className="cg-cl__by">{t.by}</span>
         {t.prompt}
         {t.seen && (
-          <span className="cg-cl__seen" role="img" aria-label="Claude has read this" title="Claude has read this">
+          <span className="cg-cl__seen" role="img" aria-label={`${who} has read this`} title={`${who} has read this`}>
             👀
           </span>
         )}
@@ -209,9 +209,10 @@ const Turn = ({ t, model, onGo, mine }: { t: TurnView; model?: ModelView; onGo: 
           <Spinner /> Thinking
         </p>
       )}
+      {t.outcome === "done" && t.message && <p className="cg-cl__end is-note">{t.message}</p>}
       {t.outcome && t.outcome !== "done" && (
         <p className={`cg-cl__end is-${t.outcome}`}>
-          {OUTCOME[t.outcome]} {t.message}
+          {outcomeText(t.outcome, who)} {t.message}
         </p>
       )}
       {t.usage && (
@@ -314,14 +315,16 @@ export const ClaudeDock = forwardRef<HTMLTextAreaElement, DockProps>(({ model, m
     }
   };
 
-  const doing = running ? describeNow(turn) : undefined;
+  const who = agentName(ui);
+  const claude = (status.provider ?? "anthropic") === "anthropic";
+  const doing = running ? describeNow(turn, who) : undefined;
   const placeholder = !status.canAsk
-    ? "Only the machine running Cartograph can ask Claude. You can watch."
+    ? `Only the machine running Cartograph can ask ${who}. You can watch.`
     : busy
-      ? `Claude is working on ${busy.by === me ? "your" : `${busy.by}'s`} request`
+      ? `${who} is working on ${busy.by === me ? "your" : `${busy.by}'s`} request`
       : ui.turns.length
         ? "Ask a follow-up"
-        : `Ask Claude to change ${modelName ? `“${modelName}”` : "the design"}`;
+        : `Ask ${who} to change ${modelName ? `“${modelName}”` : "the design"}`;
 
   let body: ReactNode = null;
   if (open && ui.turns.length) {
@@ -329,8 +332,11 @@ export const ClaudeDock = forwardRef<HTMLTextAreaElement, DockProps>(({ model, m
       <div className="cg-cl__panel">
         <header className="cg-cl__head">
           <span className="cg-cl__title">
-            <SparkIcon /> Claude
-            <span className="cg-cl__model" title={`Model ${status.model}, effort ${status.effort}. Change them in cartograph.json ("claude": {"model", "effort"}).`}>
+            <SparkIcon /> {who}
+            <span
+              className="cg-cl__model"
+              title={`Model ${status.model}, effort ${status.effort}. Change them in cartograph.json (${claude ? `"claude": {"model", "effort"}` : `"assistant": {"model", "effort"}`}).`}
+            >
               {status.model.replace(/^claude-/, "")} · {status.effort}
             </span>
           </span>
@@ -355,7 +361,7 @@ export const ClaudeDock = forwardRef<HTMLTextAreaElement, DockProps>(({ model, m
   return (
     <div ref={root} className={`cg-cl${running ? " is-running" : ""}`} style={{ "--peer": AGENT_COLOR } as CSSProperties}>
       {body}
-      {status.credentials === "none" && status.canAsk && (
+      {status.credentials === "none" && status.canAsk && claude && (
         <p className="cg-cl__note">
           Claude needs API credentials on this machine: set <code>ANTHROPIC_API_KEY</code> or run <code>ant auth login</code>, then restart Cartograph.
         </p>
@@ -371,7 +377,7 @@ export const ClaudeDock = forwardRef<HTMLTextAreaElement, DockProps>(({ model, m
           className={`cg-cl__spark${running ? " is-live" : ""}`}
           onClick={() => setOpen((o) => !o)}
           aria-label={open ? "Hide the conversation" : "Show the conversation"}
-          title={ui.turns.length ? (open ? "Hide the conversation" : "Show the conversation") : "Claude"}
+          title={ui.turns.length ? (open ? "Hide the conversation" : "Show the conversation") : who}
           disabled={!ui.turns.length}
         >
           <SparkIcon />
@@ -389,7 +395,7 @@ export const ClaudeDock = forwardRef<HTMLTextAreaElement, DockProps>(({ model, m
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={onKey}
             placeholder={placeholder}
-            aria-label="Ask Claude"
+            aria-label={`Ask ${who}`}
             disabled={!status.canAsk || !!busy}
             maxLength={8000}
           />
@@ -402,7 +408,7 @@ export const ClaudeDock = forwardRef<HTMLTextAreaElement, DockProps>(({ model, m
           )
         ) : (
           <>
-            <kbd className="cg-cl__kbd" title="Press C to ask Claude">
+            <kbd className="cg-cl__kbd" title={`Press C to ask ${who}`}>
               C
             </kbd>
             <button className="btn btn--primary btn--sm" disabled={!draft.trim() || !status.canAsk || sending || !!busy}>
@@ -415,16 +421,16 @@ export const ClaudeDock = forwardRef<HTMLTextAreaElement, DockProps>(({ model, m
   );
 });
 
-/** What Claude is doing this instant, for the collapsed bar. */
-const describeNow = (t: TurnView | undefined): string => {
+/** What the agent is doing this instant, for the collapsed bar. */
+const describeNow = (t: TurnView | undefined, who: string): string => {
   if (!t) return "";
   const last = t.entries[t.entries.length - 1];
-  if (!last) return "Claude is thinking";
+  if (!last) return `${who} is thinking`;
   if (last.type === "call") {
     const c = t.calls[last.call];
-    return c ? `Claude: ${describeCall(c).toLowerCase()}` : "Claude is working";
+    return c ? `${who}: ${describeCall(c).toLowerCase()}` : `${who} is working`;
   }
-  return last.type === "thinking" ? "Claude is thinking" : "Claude is answering";
+  return last.type === "thinking" ? `${who} is thinking` : `${who} is answering`;
 };
 
 const StopIcon = () => (
