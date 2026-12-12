@@ -11,14 +11,16 @@
     "@cartograph/core": "*",
     "@cartograph/mcp": "*",
     "@cartograph/render-excalidraw": "*",
-    "@cartograph/addon-agents": "*",
-    "@cartograph/addon-cqrs": "*",
-    "@cartograph/addon-kafka": "*",
-    "@cartograph/addon-mongo": "*",
-    "@cartograph/addon-reliability": "*",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@cartograph/web": "*",
     "@cartograph/claude": "*",
     "@cartograph/provider-openai": "*"
+  },
+  "devDependencies": {
+    "@cartograph/addon-agents": "*",
+    "@cartograph/addon-cqrs": "*",
+    "@cartograph/addon-kafka": "*",
+    "@cartograph/addon-mongo": "*",
+    "@cartograph/addon-reliability": "*"
   }
 }

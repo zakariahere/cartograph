@@ -8,3 +8,4 @@ export * from "./ops.ts";
 export * from "./registry.ts";
 export * from "./views.ts";
 export * from "./workspace.ts";
+export * from "./plugins.ts";

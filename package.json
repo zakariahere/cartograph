@@ -20,7 +20,8 @@
     "demo": "node scripts/live-demo.mjs",
     "dev": "node scripts/build.mjs --watch",
     "demo:claude": "node scripts/claude-demo.mjs",
-    "demo:local": "node scripts/claude-demo.mjs --openai"
+    "demo:local": "node scripts/claude-demo.mjs --openai",
+    "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

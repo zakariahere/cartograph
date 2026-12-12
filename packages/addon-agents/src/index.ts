@@ -1,4 +1,6 @@
-import type { AddOn, PaletteEntry, RenderHints } from "@cartograph/core";
+import type { AddOn, AddOnPackage, PaletteEntry, RenderHints } from "@cartograph/core";
+import { z } from "zod";
+import { agentsReliability } from "./reliability.ts";
 import { type Bridges, K, bridgeEdges, edgeTypes, elementTypes } from "./kinds.ts";
 import { rules } from "./rules.ts";
 import { tools } from "./tools.ts";
@@ -58,7 +60,7 @@ const palette: PaletteEntry[] = [
 
 /**
  * The agents add-on. `bridges` names the kinds of other add-ons a tool call lands as, a read tool reads
- * and an agent is woken by; the composition root passes them, so this add-on never imports another.
+ * and an agent is woken by; the workspace's cartograph.json passes them, so this add-on never imports another.
  */
 export const agentsWith = (bridges: Bridges = {}): AddOn => ({
   id: "agents",
@@ -78,3 +80,17 @@ export const agentsWith = (bridges: Bridges = {}): AddOn => ({
 
 /** The add-on on its own, with no bridges. */
 export const agents: AddOn = agentsWith();
+
+const Kinds = z.array(z.string().regex(/^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/, "a full kind, e.g. cqrs.command"));
+
+/**
+ * The package as a host loads it. Its options are the bridges: what a tool call lands as (`effects`),
+ * what a read tool reads (`reads`) and what wakes an agent (`triggers`), named in cartograph.json.
+ */
+export const cartograph: AddOnPackage<Bridges> = {
+  contract: 1,
+  id: "agents",
+  options: z.object({ effects: Kinds.optional(), reads: Kinds.optional(), triggers: Kinds.optional() }).strict(),
+  create: (bridges) => agentsWith(bridges),
+  contributes: { "reliability.adapter": agentsReliability },
+};

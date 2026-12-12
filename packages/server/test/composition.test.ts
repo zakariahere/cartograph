@@ -4,9 +4,10 @@ import { kafkaReliability } from "@cartograph/addon-kafka";
 import { mongoReliability } from "@cartograph/addon-mongo";
 import { type Model, type Op, type Props, Registry, applyOp, emptyModel } from "@cartograph/core";
 import { describe, expect, it } from "vitest";
-import { AVAILABLE_ADDONS } from "../src/addons.ts";
+import { repoAddOns } from "./compose.ts";
 
 /** The composition root is where domains meet: these tests check the seams, not each add-on. */
+const AVAILABLE_ADDONS = await repoAddOns();
 const reg = new Registry(AVAILABLE_ADDONS);
 const adapters = [kafkaReliability, mongoReliability, cqrsReliability];
 

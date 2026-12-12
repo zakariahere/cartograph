@@ -29,16 +29,15 @@ domain draws into one of its nodes: Kafka gives a CQRS publish into a topic the 
 defaults, MongoDB gives a write into a collection the driver's (no timeout, one retryable write,
 `w` from the collection). The edge's own domain still wins, and declared facets win over both.
 
-Nobody but the composition root knows both sides:
+Nobody imports both sides. Each domain package contributes its adapter to the lens's extension
+point, and the lens takes the adapters of whichever add-ons the workspace turned on:
 
 ```ts
-// packages/server/src/addons.ts
-export const AVAILABLE_ADDONS = [
-  kafka,
-  mongo,
-  cqrs({ channels: [KAFKA.topic], stores: [MONGO.collection] }),
-  reliability([kafkaReliability, mongoReliability, cqrsReliability]),
-];
+// packages/addon-kafka/src/index.ts
+export const cartograph: AddOnPackage = { contract: 1, id: "kafka", create: () => kafka, contributes: { "reliability.adapter": kafkaReliability } };
+
+// packages/addon-reliability/src/index.ts
+export const cartograph: AddOnPackage = { contract: 1, id: "reliability", create: (_o, ctx) => reliability(ctx.contributions<Adapter>(ADAPTER_POINT)) };
 ```
 
 A test fails if a lens source file names a domain, as one already does for the core.

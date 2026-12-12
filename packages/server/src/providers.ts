@@ -7,7 +7,7 @@ type Make = (ws: Workspace, env: NodeJS.ProcessEnv, personal?: PersonalAssistant
 /**
  * Every model provider built into this server, by id. Which one answers: CARTOGRAPH_ASSISTANT_PROVIDER,
  * then your own ~/.cartograph/assistant.json, then cartograph.json's "assistant" block, then Claude.
- * Like AVAILABLE_ADDONS, this is the only place that knows which providers exist.
+ * This is the only place that knows which providers exist.
  */
 export const AVAILABLE_PROVIDERS: Readonly<Record<string, Make>> = {
   anthropic: (ws, env, personal) => new AnthropicProvider({ settings: resolveSettings(ws, env, personal), env }),
