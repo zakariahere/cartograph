@@ -2,3 +2,13 @@ node_modules/
 dist/
 .cartograph/
 *.log
+coverage/
+
+# Personal settings and secrets never belong in the repo.
+# Your assistant settings live in ~/.cartograph/assistant.json; these lines catch a copy dropped in here.
+.env
+.env.*
+!.env.example
+assistant.json
+*.local.json
+.claude/settings.local.json
