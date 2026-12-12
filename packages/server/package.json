@@ -11,6 +11,7 @@
     "@cartograph/core": "*",
     "@cartograph/mcp": "*",
     "@cartograph/render-excalidraw": "*",
+    "@cartograph/addon-agents": "*",
     "@cartograph/addon-cqrs": "*",
     "@cartograph/addon-kafka": "*",
     "@cartograph/addon-mongo": "*",

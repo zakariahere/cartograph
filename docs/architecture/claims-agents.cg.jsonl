@@ -1,0 +1,51 @@
+{"cartograph":1,"model":"claims-agents"}
+{"t":"group","id":"ai-platform","name":"AI platform"}
+{"t":"group","id":"claims-platform","name":"Claims platform"}
+{"t":"group","id":"desk","name":"Claims desk"}
+{"t":"group","id":"partners","name":"Repair partners"}
+{"t":"group","id":"specialists","name":"Specialist agents"}
+{"t":"el","id":"claims-desk","kind":"agents.agent","name":"Claims desk router","group":"desk","props":{"critical":true,"instances":3,"latency-budget":"45s","pattern":"router","runtime":"nat"}}
+{"t":"el","id":"claims-mcp","kind":"agents.mcp_server","name":"Claims MCP server","group":"claims-platform","props":{"call-timeout":"10s","effect":"write","instances":3,"spec":"2025-11-25","tool-count":12,"transport":"streamable-http","url":"https://claims.ohmstead.internal/mcp"}}
+{"t":"el","id":"claims-oauth","kind":"agents.auth","name":"Claims OAuth client","group":"ai-platform","props":{"type":"oauth2"}}
+{"t":"el","id":"coverage-check","kind":"agents.agent","name":"Coverage check","group":"specialists","props":{"pattern":"reasoning","runtime":"nat"}}
+{"t":"el","id":"customer-memory","kind":"agents.memory","name":"Customer memory (Zep)","group":"ai-platform","props":{"pii":true,"provider":"zep","replicas":3,"retention":"90d","scope":"user","timeout":"500ms"}}
+{"t":"el","id":"desk-notes","kind":"agents.memory","name":"Desk notes (Redis)","group":"ai-platform","props":{"provider":"redis","scope":"global","timeout":"200ms"}}
+{"t":"el","id":"intake","kind":"agents.agent","name":"Claim intake","group":"specialists","props":{"max-history":10,"max-tool-calls":6,"mcp-spec":"2026-07-28","pattern":"react","runtime":"nat"}}
+{"t":"el","id":"issue-refund","kind":"agents.tool","name":"issue refund","group":"claims-platform","props":{"effect":"irreversible","impl":"POST /refunds","timeout":"5s"}}
+{"t":"el","id":"judge","kind":"agents.llm","name":"Judge model","group":"ai-platform","props":{"provider":"anthropic","timeout":"60s"}}
+{"t":"el","id":"nemotron","kind":"agents.llm","name":"Nemotron (NIM)","group":"ai-platform","props":{"backoff":"exponential","fallback":"smaller Nemotron on the same NIM","model":"nemotron-super","provider":"nim","retries":2,"timeout":"30s"}}
+{"t":"el","id":"parts-pricing","kind":"agents.tool","name":"parts pricing","group":"claims-platform","props":{"effect":"read","timeout":"3s"}}
+{"t":"el","id":"payout","kind":"agents.agent","name":"Payout","group":"specialists","props":{"critical":true,"pattern":"tool-calling"}}
+{"t":"el","id":"phoenix","kind":"agents.tracer","name":"Phoenix","group":"ai-platform","props":{"exporter":"phoenix"}}
+{"t":"el","id":"policy-docs","kind":"agents.retriever","name":"Policy wording (RAG)","group":"claims-platform","props":{"embedder":"nv-embed","store":"milvus","timeout":"1s","top-k":5}}
+{"t":"el","id":"policy-lookup","kind":"agents.tool","name":"policy lookup","group":"claims-platform","props":{"effect":"read","impl":"GET /policies/{number}","timeout":"2s"}}
+{"t":"el","id":"policy-reader","kind":"agents.agent","name":"Policy reader","group":"specialists","props":{"max-tool-calls":5,"pattern":"react","runtime":"nat"}}
+{"t":"el","id":"repair-partner","kind":"agents.remote_agent","name":"FixIt repair agent (A2A)","group":"partners","props":{"effect":"write","owner":"partner","task-timeout":"20s","url":"https://agents.fixit-repairs.example/a2a"}}
+{"t":"el","id":"repair-quote","kind":"agents.agent","name":"Repair quote","group":"specialists","props":{"max-tool-calls":4,"pattern":"rewoo","runtime":"nat"}}
+{"t":"el","id":"thinker","kind":"agents.llm","name":"Thinking model","group":"ai-platform","props":{"backoff":"exponential","provider":"nim","retries":1,"thinking":true,"timeout":"60s"}}
+{"t":"el","id":"trajectory-eval","kind":"agents.evaluator","name":"Trajectory eval","group":"ai-platform","props":{"dataset":"evals/claims-trajectories.jsonl","method":"trajectory"}}
+{"t":"edge","id":"claims-desk>agents.routes_to>coverage-check","kind":"agents.routes_to","from":"claims-desk","to":"coverage-check"}
+{"t":"edge","id":"claims-desk>agents.routes_to>intake","kind":"agents.routes_to","from":"claims-desk","to":"intake"}
+{"t":"edge","id":"claims-desk>agents.routes_to>payout","kind":"agents.routes_to","from":"claims-desk","to":"payout"}
+{"t":"edge","id":"claims-desk>agents.routes_to>repair-quote","kind":"agents.routes_to","from":"claims-desk","to":"repair-quote"}
+{"t":"edge","id":"claims-desk>agents.traced_by>phoenix","kind":"agents.traced_by","from":"claims-desk","to":"phoenix"}
+{"t":"edge","id":"claims-desk>agents.uses_llm>nemotron","kind":"agents.uses_llm","from":"claims-desk","to":"nemotron","props":{"role":"router"}}
+{"t":"edge","id":"claims-mcp>agents.auth_via>claims-oauth","kind":"agents.auth_via","from":"claims-mcp","to":"claims-oauth"}
+{"t":"edge","id":"coverage-check>agents.uses_llm>thinker","kind":"agents.uses_llm","from":"coverage-check","to":"thinker","props":{"role":"planner"}}
+{"t":"edge","id":"coverage-check>agents.uses_tool>policy-reader","kind":"agents.uses_tool","from":"coverage-check","to":"policy-reader"}
+{"t":"edge","id":"intake>agents.remembers>customer-memory","kind":"agents.remembers","from":"intake","to":"customer-memory","props":{"mode":"read-write"}}
+{"t":"edge","id":"intake>agents.remembers>desk-notes","kind":"agents.remembers","from":"intake","to":"desk-notes","props":{"mode":"write"}}
+{"t":"edge","id":"intake>agents.uses_llm>nemotron","kind":"agents.uses_llm","from":"intake","to":"nemotron"}
+{"t":"edge","id":"intake>agents.uses_tool>claims-mcp","kind":"agents.uses_tool","from":"intake","to":"claims-mcp"}
+{"t":"edge","id":"intake>agents.uses_tool>policy-lookup","kind":"agents.uses_tool","from":"intake","to":"policy-lookup"}
+{"t":"edge","id":"payout>agents.uses_llm>nemotron","kind":"agents.uses_llm","from":"payout","to":"nemotron"}
+{"t":"edge","id":"payout>agents.uses_tool>issue-refund","kind":"agents.uses_tool","from":"payout","to":"issue-refund"}
+{"t":"edge","id":"payout>agents.uses_tool>policy-lookup","kind":"agents.uses_tool","from":"payout","to":"policy-lookup"}
+{"t":"edge","id":"policy-reader>agents.uses_llm>nemotron","kind":"agents.uses_llm","from":"policy-reader","to":"nemotron"}
+{"t":"edge","id":"policy-reader>agents.uses_tool>policy-docs","kind":"agents.uses_tool","from":"policy-reader","to":"policy-docs"}
+{"t":"edge","id":"policy-reader>agents.uses_tool>policy-lookup","kind":"agents.uses_tool","from":"policy-reader","to":"policy-lookup"}
+{"t":"edge","id":"repair-quote>agents.uses_llm>nemotron","kind":"agents.uses_llm","from":"repair-quote","to":"nemotron","props":{"role":"planner"}}
+{"t":"edge","id":"repair-quote>agents.uses_tool>parts-pricing","kind":"agents.uses_tool","from":"repair-quote","to":"parts-pricing"}
+{"t":"edge","id":"repair-quote>agents.uses_tool>repair-partner","kind":"agents.uses_tool","from":"repair-quote","to":"repair-partner"}
+{"t":"edge","id":"trajectory-eval>agents.evaluates>claims-desk","kind":"agents.evaluates","from":"trajectory-eval","to":"claims-desk"}
+{"t":"edge","id":"trajectory-eval>agents.uses_llm>judge","kind":"agents.uses_llm","from":"trajectory-eval","to":"judge","props":{"role":"judge"}}

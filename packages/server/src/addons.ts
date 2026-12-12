@@ -1,4 +1,5 @@
 import type { AddOn } from "@cartograph/core";
+import { agents, agentsReliability } from "@cartograph/addon-agents";
 import { cqrs, cqrsReliability } from "@cartograph/addon-cqrs";
 import { K as KAFKA, kafka, kafkaReliability } from "@cartograph/addon-kafka";
 import { K as MONGO, mongo, mongoReliability } from "@cartograph/addon-mongo";
@@ -14,5 +15,6 @@ export const AVAILABLE_ADDONS: readonly AddOn[] = [
   kafka,
   mongo,
   cqrs({ channels: [KAFKA.topic], stores: [MONGO.collection] }),
-  reliability([kafkaReliability, mongoReliability, cqrsReliability]),
+  agents,
+  reliability([kafkaReliability, mongoReliability, cqrsReliability, agentsReliability]),
 ];
