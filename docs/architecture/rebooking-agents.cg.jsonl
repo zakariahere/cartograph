@@ -1,0 +1,81 @@
+{"cartograph":1,"model":"rebooking-agents"}
+{"t":"group","id":"ai-platform","name":"AI platform"}
+{"t":"group","id":"backbone","name":"Kafka · message channels"}
+{"t":"group","id":"booking","name":"Booking domain · CQRS"}
+{"t":"group","id":"ops","name":"Flight ops · event sourcing"}
+{"t":"group","id":"partners","name":"Request-reply (A2A)"}
+{"t":"group","id":"specialists","name":"Specialists · process managers that think"}
+{"t":"group","id":"triage-desk","name":"Content-based router"}
+{"t":"el","id":"FlightDisrupted","kind":"cqrs.event","name":"FlightDisrupted","group":"ops","props":{"publication":"outbox","version":2}}
+{"t":"el","id":"GetItinerary","kind":"cqrs.query","name":"GetItinerary","group":"booking"}
+{"t":"el","id":"IssueVoucher","kind":"cqrs.command","name":"IssueVoucher","group":"booking","props":{"transport":"sync"}}
+{"t":"el","id":"PassengerRebooked","kind":"cqrs.event","name":"PassengerRebooked","group":"booking","props":{"publication":"outbox","version":1}}
+{"t":"el","id":"RebookPassenger","kind":"cqrs.command","name":"RebookPassenger","group":"booking","props":{"idempotency.key":"pnr+flightId","transport":"async"}}
+{"t":"el","id":"ReportDisruption","kind":"cqrs.command","name":"ReportDisruption","group":"ops","props":{"idempotency.key":"flightId+reportId"}}
+{"t":"el","id":"VoucherIssued","kind":"cqrs.event","name":"VoucherIssued","group":"booking","props":{"publication":"outbox","version":1}}
+{"t":"el","id":"booking-agg","kind":"cqrs.aggregate","name":"Booking","group":"booking","props":{"concurrency":"optimistic","instances":3,"persistence":"state","reliability:failure-path":"stop"}}
+{"t":"el","id":"booking-events","kind":"kafka.topic","name":"booking.events","group":"backbone","props":{"key":"bookingId","min.insync.replicas":2,"ordering":"per-key","partitions":24,"replication.factor":3,"retention":"7d"}}
+{"t":"el","id":"care","kind":"agents.agent","name":"Passenger care","group":"specialists","props":{"approval":"writes","instances":3,"max-history":12,"pattern":"react","runtime":"nat"}}
+{"t":"el","id":"compose","kind":"agents.tool","name":"compose message","group":"specialists","props":{"effect":"read","timeout":"20s"}}
+{"t":"el","id":"flight","kind":"cqrs.aggregate","name":"Flight","group":"ops","props":{"concurrency":"optimistic","instances":3,"persistence":"event-sourced"}}
+{"t":"el","id":"flight-events","kind":"kafka.topic","name":"flight-ops.events","group":"backbone","props":{"key":"flightId","min.insync.replicas":2,"ordering":"per-key","partitions":12,"replication.factor":3,"retention":"7d"}}
+{"t":"el","id":"hotel-agent","kind":"agents.remote_agent","name":"Hotel partner agent","group":"partners","props":{"effect":"write","owner":"partner","task-timeout":"45s","url":"https://agents.stayfinder.example/a2a"}}
+{"t":"el","id":"inventory-mcp","kind":"agents.mcp_server","name":"Seat inventory MCP","group":"booking","props":{"call-timeout":"5s","effect":"read","instances":3,"spec":"2026-07-28","tool-count":6,"transport":"streamable-http","url":"https://inventory.skylark.internal/mcp"}}
+{"t":"el","id":"issue-voucher","kind":"agents.tool","name":"issue meal & hotel voucher","group":"booking","props":{"effect":"irreversible","impl":"POST /vouchers","timeout":"5s"}}
+{"t":"el","id":"itinerary-view","kind":"cqrs.projection","name":"Itinerary view","group":"booking","props":{"consistency":"eventual","idempotent":true,"instances":2,"poison":"park"}}
+{"t":"el","id":"judge","kind":"agents.llm","name":"Judge model","group":"ai-platform","props":{"hosting":"self-hosted","model":"qwen","provider":"llama.cpp","timeout":"60s"}}
+{"t":"el","id":"mesh-mtls","kind":"agents.auth","name":"Service mesh mTLS","group":"booking","props":{"type":"mtls"}}
+{"t":"el","id":"notifications","kind":"kafka.topic","name":"passenger.notifications","group":"backbone","props":{"key":"passengerId","min.insync.replicas":2,"partitions":12,"replication.factor":3,"retention":"3d"}}
+{"t":"el","id":"notifier","kind":"agents.agent","name":"Notify passenger","group":"specialists","props":{"instances":3,"pattern":"sequential"}}
+{"t":"el","id":"ops-control","kind":"cqrs.actor","name":"Ops control centre","group":"ops"}
+{"t":"el","id":"otel","kind":"agents.tracer","name":"OpenTelemetry","group":"ai-platform","props":{"exporter":"otel"}}
+{"t":"el","id":"partner-oauth","kind":"agents.auth","name":"Partner OAuth (PKCE)","group":"partners","props":{"per-user":true,"pkce":true,"type":"oauth2"}}
+{"t":"el","id":"passenger-memory","kind":"agents.memory","name":"Passenger memory","group":"ai-platform","props":{"pii":true,"provider":"mem0","replicas":3,"retention":"30d","scope":"user","timeout":"300ms"}}
+{"t":"el","id":"planner-llm","kind":"agents.llm","name":"Planner (thinking)","group":"ai-platform","props":{"backoff":"exponential","model":"claude-opus-5-5","provider":"anthropic","retries":1,"thinking":true,"timeout":"60s"}}
+{"t":"el","id":"read-itinerary","kind":"agents.tool","name":"read itinerary","group":"booking","props":{"effect":"read","impl":"GET /itineraries/{pnr}","timeout":"2s"}}
+{"t":"el","id":"rebook","kind":"agents.tool","name":"rebook passenger","group":"booking","props":{"effect":"write","idempotent":true,"impl":"POST /bookings/{pnr}/rebook","timeout":"5s"}}
+{"t":"el","id":"rebooker","kind":"agents.agent","name":"Rebooking planner","group":"specialists","props":{"instances":3,"max-tool-calls":5,"mcp-spec":"2026-07-28","pattern":"rewoo","runtime":"nat"}}
+{"t":"el","id":"send","kind":"agents.tool","name":"send notification","group":"specialists","props":{"effect":"write","idempotent":true,"timeout":"2s"}}
+{"t":"el","id":"trajectory-eval","kind":"agents.evaluator","name":"Trajectory eval","group":"ai-platform","props":{"dataset":"evals/disruptions.jsonl","method":"trajectory"}}
+{"t":"el","id":"triage","kind":"agents.agent","name":"Disruption triage","group":"triage-desk","props":{"critical":true,"instances":3,"pattern":"router","runtime":"nat"}}
+{"t":"el","id":"wallet","kind":"cqrs.aggregate","name":"Voucher wallet","group":"booking","props":{"concurrency":"optimistic","instances":2,"persistence":"event-sourced"}}
+{"t":"el","id":"workhorse","kind":"agents.llm","name":"Workhorse model","group":"ai-platform","props":{"backoff":"exponential","fallback":"claude-haiku-5-5","model":"claude-sonnet-5-5","provider":"anthropic","retries":2,"timeout":"30s"}}
+{"t":"edge","id":"FlightDisrupted>cqrs.published_on>flight-events","kind":"cqrs.published_on","from":"FlightDisrupted","to":"flight-events"}
+{"t":"edge","id":"PassengerRebooked>cqrs.published_on>booking-events","kind":"cqrs.published_on","from":"PassengerRebooked","to":"booking-events"}
+{"t":"edge","id":"VoucherIssued>cqrs.published_on>booking-events","kind":"cqrs.published_on","from":"VoucherIssued","to":"booking-events"}
+{"t":"edge","id":"booking-agg>cqrs.emits>PassengerRebooked","kind":"cqrs.emits","from":"booking-agg","to":"PassengerRebooked","props":{"on":"RebookPassenger"}}
+{"t":"edge","id":"booking-agg>cqrs.handles>RebookPassenger","kind":"cqrs.handles","from":"booking-agg","to":"RebookPassenger","props":{"reliability:max-lag":"2m"}}
+{"t":"edge","id":"care>agents.remembers>passenger-memory","kind":"agents.remembers","from":"care","to":"passenger-memory","props":{"mode":"read-write","reliability:backoff":"exponential","reliability:idempotent":true,"reliability:retries":1}}
+{"t":"edge","id":"care>agents.uses_llm>workhorse","kind":"agents.uses_llm","from":"care","to":"workhorse"}
+{"t":"edge","id":"care>agents.uses_tool>hotel-agent","kind":"agents.uses_tool","from":"care","to":"hotel-agent","props":{"reliability:backoff":"exponential","reliability:circuit-breaker":true,"reliability:fallback":"airport hotel desk","reliability:idempotent":true}}
+{"t":"edge","id":"care>agents.uses_tool>issue-voucher","kind":"agents.uses_tool","from":"care","to":"issue-voucher","props":{"reliability:backoff":"exponential"}}
+{"t":"edge","id":"care>agents.uses_tool>read-itinerary","kind":"agents.uses_tool","from":"care","to":"read-itinerary","props":{"reliability:backoff":"exponential"}}
+{"t":"edge","id":"compose>agents.uses_llm>workhorse","kind":"agents.uses_llm","from":"compose","to":"workhorse"}
+{"t":"edge","id":"flight>cqrs.emits>FlightDisrupted","kind":"cqrs.emits","from":"flight","to":"FlightDisrupted","props":{"on":"ReportDisruption"}}
+{"t":"edge","id":"flight>cqrs.handles>ReportDisruption","kind":"cqrs.handles","from":"flight","to":"ReportDisruption"}
+{"t":"edge","id":"hotel-agent>agents.auth_via>partner-oauth","kind":"agents.auth_via","from":"hotel-agent","to":"partner-oauth"}
+{"t":"edge","id":"inventory-mcp>agents.auth_via>mesh-mtls","kind":"agents.auth_via","from":"inventory-mcp","to":"mesh-mtls"}
+{"t":"edge","id":"issue-voucher>agents.lands_as>IssueVoucher","kind":"agents.lands_as","from":"issue-voucher","to":"IssueVoucher"}
+{"t":"edge","id":"itinerary-view>cqrs.projects>PassengerRebooked","kind":"cqrs.projects","from":"itinerary-view","to":"PassengerRebooked","props":{"reliability:max-lag":"1m"}}
+{"t":"edge","id":"itinerary-view>cqrs.serves>GetItinerary","kind":"cqrs.serves","from":"itinerary-view","to":"GetItinerary"}
+{"t":"edge","id":"notifier>agents.uses_tool>compose","kind":"agents.uses_tool","from":"notifier","to":"compose","props":{"order":1,"reliability:backoff":"exponential","reliability:retries":2}}
+{"t":"edge","id":"notifier>agents.uses_tool>send","kind":"agents.uses_tool","from":"notifier","to":"send","props":{"order":2,"reliability:backoff":"exponential","reliability:retries":2}}
+{"t":"edge","id":"ops-control>cqrs.issues>ReportDisruption","kind":"cqrs.issues","from":"ops-control","to":"ReportDisruption","props":{"reliability:backoff":"exponential","reliability:circuit-breaker":true,"reliability:fallback":"phone the duty manager","reliability:retries":2,"reliability:timeout":"2s"}}
+{"t":"edge","id":"read-itinerary>agents.reads_from>GetItinerary","kind":"agents.reads_from","from":"read-itinerary","to":"GetItinerary"}
+{"t":"edge","id":"rebook>agents.lands_as>RebookPassenger","kind":"agents.lands_as","from":"rebook","to":"RebookPassenger"}
+{"t":"edge","id":"rebooker>agents.uses_llm>planner-llm","kind":"agents.uses_llm","from":"rebooker","to":"planner-llm","props":{"reliability:circuit-breaker":true,"reliability:fallback":"plan on the workhorse model","role":"planner"}}
+{"t":"edge","id":"rebooker>agents.uses_llm>workhorse","kind":"agents.uses_llm","from":"rebooker","to":"workhorse","props":{"role":"solver"}}
+{"t":"edge","id":"rebooker>agents.uses_tool>inventory-mcp","kind":"agents.uses_tool","from":"rebooker","to":"inventory-mcp","props":{"reliability:backoff":"exponential","reliability:circuit-breaker":true,"reliability:fallback":"next flight on the same route"}}
+{"t":"edge","id":"rebooker>agents.uses_tool>read-itinerary","kind":"agents.uses_tool","from":"rebooker","to":"read-itinerary","props":{"reliability:backoff":"exponential"}}
+{"t":"edge","id":"rebooker>agents.uses_tool>rebook","kind":"agents.uses_tool","from":"rebooker","to":"rebook","props":{"reliability:backoff":"exponential"}}
+{"t":"edge","id":"send>agents.lands_as>notifications","kind":"agents.lands_as","from":"send","to":"notifications"}
+{"t":"edge","id":"trajectory-eval>agents.evaluates>triage","kind":"agents.evaluates","from":"trajectory-eval","to":"triage"}
+{"t":"edge","id":"trajectory-eval>agents.uses_llm>judge","kind":"agents.uses_llm","from":"trajectory-eval","to":"judge","props":{"role":"judge"}}
+{"t":"edge","id":"triage>agents.routes_to>care","kind":"agents.routes_to","from":"triage","to":"care"}
+{"t":"edge","id":"triage>agents.routes_to>notifier","kind":"agents.routes_to","from":"triage","to":"notifier"}
+{"t":"edge","id":"triage>agents.routes_to>rebooker","kind":"agents.routes_to","from":"triage","to":"rebooker"}
+{"t":"edge","id":"triage>agents.traced_by>otel","kind":"agents.traced_by","from":"triage","to":"otel"}
+{"t":"edge","id":"triage>agents.uses_llm>workhorse","kind":"agents.uses_llm","from":"triage","to":"workhorse","props":{"role":"router"}}
+{"t":"edge","id":"triage>agents.woken_by>FlightDisrupted","kind":"agents.woken_by","from":"triage","to":"FlightDisrupted"}
+{"t":"edge","id":"wallet>cqrs.emits>VoucherIssued","kind":"cqrs.emits","from":"wallet","to":"VoucherIssued","props":{"on":"IssueVoucher"}}
+{"t":"edge","id":"wallet>cqrs.handles>IssueVoucher","kind":"cqrs.handles","from":"wallet","to":"IssueVoucher"}

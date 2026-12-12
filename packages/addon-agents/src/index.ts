@@ -1,9 +1,9 @@
 import type { AddOn, PaletteEntry, RenderHints } from "@cartograph/core";
-import { K, edgeTypes, elementTypes } from "./kinds.ts";
+import { type Bridges, K, bridgeEdges, edgeTypes, elementTypes } from "./kinds.ts";
 import { rules } from "./rules.ts";
 import { tools } from "./tools.ts";
 
-export { K, PATTERNS, type Pattern } from "./kinds.ts";
+export { type Bridges, K, PATTERNS, type Pattern } from "./kinds.ts";
 export { budget, budgetText, type Budget } from "./budget.ts";
 export { agentsReliability } from "./reliability.ts";
 
@@ -32,6 +32,9 @@ const render: RenderHints = {
     [K.authVia]: { label: "auth", dashed: true },
     [K.evaluates]: { label: "evaluates", dashed: true },
     [K.tracedBy]: { label: "traced by", dashed: true },
+    [K.landsAs]: { label: "lands as", dashed: true },
+    [K.readsFrom]: { label: "reads", dashed: true },
+    [K.wokenBy]: { label: "wakes", dashed: true, reverse: true },
   },
 };
 
@@ -53,18 +56,25 @@ const palette: PaletteEntry[] = [
   { kind: K.tracer, props: { exporter: "otel" } },
 ];
 
-export const agents: AddOn = {
+/**
+ * The agents add-on. `bridges` names the kinds of other add-ons a tool call lands as, a read tool reads
+ * and an agent is woken by; the composition root passes them, so this add-on never imports another.
+ */
+export const agentsWith = (bridges: Bridges = {}): AddOn => ({
   id: "agents",
   doc:
     "Agent systems: agents by pattern (ReAct, ReWOO, reasoning, tool-calling, router, sequential, parallel), models, tools, MCP servers, " +
     "A2A agents, memory, retrievers, auth, evaluations and tracing, with rules for loop caps, memory scope, auth, human approval, " +
     "delegation cycles and latency budgets. Concepts follow NVIDIA's NeMo Agent Toolkit; runtime=nat applies its defaults.",
   elementTypes,
-  edgeTypes,
+  edgeTypes: [...edgeTypes, ...bridgeEdges(bridges)],
   rules,
   tools,
   render,
   palette,
   importers: [{ id: "agents.nat-yaml", doc: "Later: read a NeMo Agent Toolkit workflow config (functions, function_groups, llms, memory, workflow) into the model." }],
   exporters: [{ id: "agents.nat-yaml", doc: "Later: write a NeMo Agent Toolkit workflow config from the model." }],
-};
+});
+
+/** The add-on on its own, with no bridges. */
+export const agents: AddOn = agentsWith();

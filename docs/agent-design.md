@@ -123,11 +123,36 @@ agent with no auth, OAuth without PKCE, a shared credential for writes, an intak
 MCP 2026-07-28 while its server still serves 2025-11-25 on three instances, and a budget it
 cannot keep.
 
+## Bridges: agents on the patterns you already know
+
+An agent does not live alone. Its write tools land as commands in a domain, or as records on a
+topic; its read tools ask a query; an event-driven agent is woken by a message. `agentsWith(bridges)`
+takes those kinds from the composition root, as CQRS does, so this add-on names no other:
+
+| Edge | From | To (wired in `packages/server/src/addons.ts`) |
+| --- | --- | --- |
+| `lands_as` | tool, MCP server, A2A agent | `cqrs.command`, `kafka.topic` |
+| `reads_from` | tool, retriever, MCP server | `cqrs.query`, `cqrs.projection` |
+| `woken_by` | agent | `cqrs.event`, `kafka.topic` |
+
+Once an agent is woken by a message, it is a consumer, and two old rules come back:
+
+| Rule | Fires when |
+| --- | --- |
+| `agents.redelivery` | its worst case (from `agents_budget`) is past the redelivery window, 5 minutes (Kafka's `max.poll.interval.ms`): the message goes to another instance and the agent runs twice |
+| `agents.at-least-once` | it can reach a write tool that lands as a command or a record with no idempotency key: a redelivery issues it twice |
+
+`node scripts/rebooking.mjs` (after `npm run build`) rebuilds `docs/architecture/rebooking-agents.cg.jsonl`:
+Skylark Air's rebooking desk. A `FlightDisrupted` event, published through an outbox onto Kafka, wakes
+a router agent (a content-based router), which hands it to a ReWOO planner (scatter-gather), a ReAct
+agent (a process manager whose next step is decided at run time) or a fixed pipeline (pipes and
+filters). Their writes land as CQRS commands; partners answer over A2A (request-reply). Planted: a
+voucher tool with no idempotency key, and a router whose ReAct branch on NAT's default cap of 15 may
+run 48 minutes while the broker waits 5.
+
 ## Later
 
 - `agents.nat-yaml`: import and export NAT workflow configs (`functions`, `function_groups` with
   `mcp_client` and `a2a_client`, `llms`, `memory`, `authentication`, `workflow`, `eval`,
   `general.telemetry`). It needs a YAML parser dependency. NeMo Platform's agent spec would be a
   second dialect.
-- Bridges, CQRS-style: a tool that issues a `cqrs.command` or writes a `kafka.topic`, wired at the
-  composition root, so an agent's flow continues into the systems it changes.
