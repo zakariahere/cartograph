@@ -159,27 +159,54 @@ const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const CALLOUT: Record<Severity, string> = { error: "bk-callout--danger", warn: "bk-callout--warning", info: "" };
 const BADGE: Record<Severity, string> = { error: "bk-badge--danger", warn: "bk-badge--warning", info: "bk-badge--accent" };
 
-const Finding = ({ f, model, onSelect }: { f: FindingView; model: ModelView; onSelect: (s: Selection) => void }) => (
-  <article className={`bk-callout ${CALLOUT[f.severity]} finding`}>
-    <header>
-      <span className={`bk-badge ${BADGE[f.severity]}`}>{SEV_LABEL[f.severity]}</span>
-      <code className="finding__rule">{f.rule}</code>
-    </header>
-    <p className="finding__msg">{f.message}</p>
-    {f.fix && (
-      <p className="finding__fix">
-        <span>Fix:</span> <code>{f.fix}</code>
-      </p>
-    )}
-    <div className="chips">
-      {f.subjects.map((s) => (
-        <button key={s} className="bk-tag chip" onClick={() => onSelect(model.edges.some((e) => e.id === s) ? { type: "edge", id: s } : { type: "element", id: s })}>
-          {model.elements.find((e) => e.id === s)?.name ?? s}
-        </button>
-      ))}
-    </div>
-  </article>
-);
+/** A finding's identity across versions of the model: the rule and what it is about. */
+const findingKey = (f: FindingView) => `${f.rule}|${f.subjects.join(",")}`;
+
+/** What the person folded or unfolded, kept while the inspector and the overview take turns in the panel. */
+const unfolded = new Map<string, boolean>();
+
+/**
+ * A finding folds to its badge, rule and the first line of its message; unfolded it shows the whole message,
+ * the fix and what it is about. A long list starts folded, the few on one element start open.
+ */
+const Finding = ({ f, model, onSelect, startOpen = true }: { f: FindingView; model: ModelView; onSelect: (s: Selection) => void; startOpen?: boolean }) => {
+  const [, bump] = useState(0);
+  const key = findingKey(f);
+  const open = unfolded.get(key) ?? startOpen;
+  return (
+    <details className={`bk-callout ${CALLOUT[f.severity]} finding`} open={open}>
+      <summary
+        onClick={(e) => {
+          e.preventDefault();
+          unfolded.set(key, !open);
+          bump((n) => n + 1);
+        }}
+        title={open ? "Fold" : "Show the fix and what it is about"}
+      >
+        <header>
+          <span className={`bk-badge ${BADGE[f.severity]}`}>{SEV_LABEL[f.severity]}</span>
+          <code className="finding__rule">{f.rule}</code>
+          <svg className="finding__twist" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3 4.5 6 7.5 9 4.5" />
+          </svg>
+        </header>
+        <p className="finding__msg">{f.message}</p>
+      </summary>
+      {f.fix && (
+        <p className="finding__fix">
+          <span>Fix:</span> <code>{f.fix}</code>
+        </p>
+      )}
+      <div className="chips">
+        {f.subjects.map((s) => (
+          <button key={s} className="bk-tag chip" onClick={() => onSelect(model.edges.some((e) => e.id === s) ? { type: "edge", id: s } : { type: "element", id: s })}>
+            {model.elements.find((e) => e.id === s)?.name ?? s}
+          </button>
+        ))}
+      </div>
+    </details>
+  );
+};
 
 /** A kind's own props, then each cross-cutting add-on's "addon:key" props under its own heading. */
 const AllProps = ({ props, model, id, edit }: { props: readonly PropView[]; model: ModelView; id: string; edit: EditApi }) => {
@@ -514,7 +541,7 @@ export const Inspector = ({ model, selection, onSelect, onScope, onClose, edit, 
         <section>
           <h3 className="cg-h">Findings <span className="cg-h__n">{fs.length}</span></h3>
           {fs.map((f, i) => (
-            <Finding key={i} f={f} model={model} onSelect={onSelect} />
+            <Finding key={i} f={f} model={model} onSelect={onSelect} startOpen={fs.length <= 2} />
           ))}
         </section>
       )}
@@ -658,6 +685,12 @@ interface OverviewProps {
 
 export const Overview = ({ model, comments, activity, tab, onTab, onSelect, onFlash, spot, onSpot, now }: OverviewProps) => {
   const count = (s: Severity) => model.findings.filter((f) => f.severity === s).length;
+  const [, bump] = useState(0);
+  const allOpen = model.findings.length > 0 && model.findings.every((f) => unfolded.get(findingKey(f)) === true);
+  const foldAll = (open: boolean) => {
+    for (const f of model.findings) unfolded.set(findingKey(f), open);
+    bump((n) => n + 1);
+  };
   const graded = model.overlays.filter((o) => o.scorecards.length > 0);
   const current = graded.find((o) => o.addon === tab);
   return (
@@ -692,8 +725,15 @@ export const Overview = ({ model, comments, activity, tab, onTab, onSelect, onFl
               ? "The rules have nothing to say about this model."
               : `${count("error")} ${count("error") === 1 ? "error" : "errors"} and ${count("warn")} ${count("warn") === 1 ? "warning" : "warnings"} from the ${model.addons.map((a) => a.id).join(" and ")} rules. Click a name to find it on the map.`}
           </p>
+          {model.findings.length > 1 && (
+            <p className="finding__all">
+              <button className="text-link" onClick={() => foldAll(!allOpen)}>
+                {allOpen ? "Fold all" : "Unfold all"}
+              </button>
+            </p>
+          )}
           {model.findings.map((f, i) => (
-            <Finding key={i} f={f} model={model} onSelect={onSelect} />
+            <Finding key={i} f={f} model={model} onSelect={onSelect} startOpen={false} />
           ))}
         </div>
       ) : (
