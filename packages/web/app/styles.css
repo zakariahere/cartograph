@@ -876,6 +876,45 @@ code {
   align-items: center;
   gap: 10px;
 }
+.finding summary {
+  list-style: none;
+  cursor: pointer;
+}
+.finding summary::-webkit-details-marker {
+  display: none;
+}
+.finding summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.finding__twist {
+  margin-left: auto;
+  flex: none;
+  color: var(--text-muted);
+  transition: transform var(--bk-dur-fast) var(--ease);
+}
+.finding:not([open]) .finding__twist {
+  transform: rotate(-90deg);
+}
+.finding summary:hover .finding__twist {
+  color: var(--text);
+}
+/* folded: one line of the message, enough to tell findings apart */
+.finding:not([open]) .finding__msg {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.finding:not([open]).bk-callout {
+  margin-bottom: 8px;
+  padding-block: 10px;
+}
+.finding__all {
+  margin: -4px 0 10px;
+  text-align: right;
+  font-size: var(--bk-text-small);
+}
 .finding__rule {
   font-size: var(--bk-text-caption);
   color: var(--text-muted);
@@ -917,8 +956,12 @@ code {
   padding: 14px 22px 0;
   background: var(--surface-raised);
   border-bottom: 1px solid var(--border);
+  /* a narrow panel scrolls its tabs, not the whole panel sideways */
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 .tabs button {
+  flex: none;
   padding: 6px 0 12px;
   border-bottom: 2px solid transparent;
   font: 500 var(--bk-text-lead) var(--display);
