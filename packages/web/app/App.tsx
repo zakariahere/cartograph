@@ -11,6 +11,7 @@ import { type Direction, type Layout, layoutFor, withoutLayers } from "./layout.
 import { ConnectMenu, DRAG_TYPE, NamePrompt, Palette, type Picked, decodePick } from "./palette.tsx";
 import { SignalPaths, ZBMonogram } from "./brand/identity.tsx";
 import { type CommentApi, type EditApi, Inspector, Overview, Sidebar, type Tab } from "./panels.tsx";
+import { SideIcon, useSide } from "./sides.tsx";
 import { type Identity, laserStore, loadIdentity, peerStore, room, saveIdentity, usePeerMeta } from "./presence.ts";
 import { type Sketch, liveCalls, noSketch, sketchOf } from "./sketch.ts";
 
@@ -62,6 +63,8 @@ export const App = () => {
   const [problem, setProblem] = useState<string>();
   const [error, setError] = useState<string>();
   const [theme, setTheme] = useState<Theme>(initialTheme);
+  const [railOpen, toggleRail] = useSide("rail");
+  const [panelOpen, togglePanel] = useSide("panel");
   const [query, setQuery] = useState("");
   const [dir, setDir] = useState<Direction | "auto">((localStorage.getItem("cartograph.direction") as Direction | null) ?? "auto");
   const stageRef = useRef<HTMLElement>(null);
@@ -361,8 +364,8 @@ export const App = () => {
   }, [pointer]);
 
   // the keyboard handler is bound once: it reaches the latest actions through this ref
-  const keys = useRef({ undo: () => {}, redo: () => {}, del: () => {} });
-  // keyboard: / or Ctrl+K to search, L for the laser, Esc to clear (and stop following, and put the laser away),
+  const keys = useRef({ undo: () => {}, redo: () => {}, del: () => {}, rail: () => {}, panel: () => {} });
+  // keyboard: / or Ctrl+K to search, L for the laser, [ and ] to fold the side panels, Esc to clear (and stop following, and put the laser away),
   // Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) for this tab's own edits, Delete for the selection
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -381,6 +384,9 @@ export const App = () => {
         searchRef.current?.focus();
       } else if (e.key.toLowerCase() === "l" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
         setLaser((l) => !l);
+      } else if ((e.key === "[" || e.key === "]") && !typing && !mod && !e.altKey) {
+        e.preventDefault();
+        keys.current[e.key === "[" ? "rail" : "panel"]();
       } else if (e.key.toLowerCase() === "c" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && claudeRef.current) {
         e.preventDefault();
         claudeRef.current.focus();
@@ -672,6 +678,8 @@ export const App = () => {
     del: () => {
       if (selection) void remove(selection).then((e) => e && say(e));
     },
+    rail: toggleRail,
+    panel: togglePanel,
   };
   const undoStep = name ? hist.current.peekUndo(name) : undefined;
   const redoStep = name ? hist.current.peekRedo(name) : undefined;
@@ -759,13 +767,13 @@ export const App = () => {
         </div>
         <div className="masthead__right">
           {counts.error > 0 && (
-            <button className="bk-badge bk-badge--danger" onClick={() => (setSelection(null), setTab("findings"))}>
+            <button className="bk-badge bk-badge--danger" onClick={() => (setSelection(null), setTab("findings"), panelOpen || togglePanel())}>
               <span className="bk-badge__dot" />
               {counts.error} {counts.error === 1 ? "error" : "errors"}
             </button>
           )}
           {counts.warn > 0 && (
-            <button className="bk-badge bk-badge--warning" onClick={() => (setSelection(null), setTab("findings"))}>
+            <button className="bk-badge bk-badge--warning" onClick={() => (setSelection(null), setTab("findings"), panelOpen || togglePanel())}>
               <span className="bk-badge__dot" />
               {counts.warn} {counts.warn === 1 ? "warning" : "warnings"}
             </button>
@@ -784,6 +792,21 @@ export const App = () => {
             <span className="live-dot" aria-hidden="true" />
             {connection === "live" ? "Live" : connection === "connecting" ? "Connecting" : "Offline"}
           </span>
+          {model && (
+            <span className="cg-sides" role="group" aria-label="Side panels">
+              <button className="cg-icon-btn cg-side-btn--rail" aria-pressed={railOpen} onClick={toggleRail} title={`${railOpen ? "Hide" : "Show"} layers, groups and kinds ([)`}>
+                <SideIcon side="rail" open={railOpen} />
+              </button>
+              <button
+                className={`cg-icon-btn${!panelOpen && selection ? " has-news" : ""}`}
+                aria-pressed={panelOpen}
+                onClick={togglePanel}
+                title={`${panelOpen ? "Hide" : "Show"} ${selection ? "the inspector" : "findings, reviews and comments"} (])`}
+              >
+                <SideIcon side="panel" open={panelOpen} />
+              </button>
+            </span>
+          )}
           <button
             className="cg-icon-btn"
             onClick={() => {
@@ -805,7 +828,7 @@ export const App = () => {
       {problem && <p className="bk-callout bk-callout--danger cg-banner">{problem}. You are looking at the last version that parsed.</p>}
       {error && connection === "live" && <p className="bk-callout bk-callout--danger cg-banner">{error}</p>}
 
-      <main className={`body${model ? "" : " body--bare"}`}>
+      <main className={`body${model ? "" : " body--bare"}${railOpen ? "" : " is-rail-folded"}${panelOpen ? "" : " is-panel-folded"}`}>
         {model ? (
           <Sidebar model={model} hidden={hidden} onLayer={toggleLayer} scope={scope} onScope={(g) => (setScope(g), g && setSelection(null))} onSelect={select} selection={selection} />
         ) : (

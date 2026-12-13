@@ -1,5 +1,6 @@
 import type React from "react";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { NARROW } from "./sides.tsx";
 import type { ModelView, PaletteItem } from "../src/protocol.ts";
 import type { Candidate } from "./editing.ts";
 
@@ -37,7 +38,11 @@ export interface PaletteProps {
  * no free text boxes: everything here is something the rules can read.
  */
 export const Palette = ({ model, hidden, onPick, undo, redo, onUndo, onRedo }: PaletteProps) => {
-  const [open, setOpen] = useState(localStorage.getItem("cartograph.palette") !== "closed");
+  // like the side panels, it starts folded on a laptop until the person opens it
+  const [open, setOpen] = useState(() => {
+    const chosen = localStorage.getItem("cartograph.palette");
+    return chosen ? chosen !== "closed" : !matchMedia(NARROW.rail).matches;
+  });
   const [q, setQ] = useState("");
   const toggle = () => {
     localStorage.setItem("cartograph.palette", open ? "closed" : "open");

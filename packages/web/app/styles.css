@@ -166,6 +166,42 @@ code {
   display: grid;
   grid-template-columns: var(--cg-rail) minmax(0, 1fr) var(--cg-panel);
   min-height: 0;
+  transition: grid-template-columns var(--bk-dur) var(--ease);
+}
+/* A folded side keeps its column at zero width and its state (scroll, open groups) for when it comes back. */
+.body.is-rail-folded {
+  --cg-rail: 0px;
+}
+.body.is-panel-folded {
+  --cg-panel: 0px;
+}
+.body.is-rail-folded .sidebar,
+.body.is-panel-folded .panel {
+  visibility: hidden;
+  border-width: 0;
+}
+.cg-sides {
+  display: inline-flex;
+  gap: 2px;
+}
+.cg-sides .cg-icon-btn[aria-pressed="true"] {
+  color: var(--text);
+}
+/* The inspector has something to say about a selection while it is folded. */
+.cg-icon-btn.has-news {
+  position: relative;
+  color: var(--accent);
+}
+.cg-icon-btn.has-news::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--graphite);
 }
 .sidebar,
 .panel {
@@ -994,16 +1030,19 @@ code {
 
 @media (max-width: 1180px) {
   .body {
-    grid-template-columns: minmax(0, 1fr) 340px;
-  }
-  .sidebar {
-    display: none;
+    --cg-panel: 340px;
   }
 }
 @media (max-width: 760px) {
   .body {
     grid-template-columns: 1fr;
     grid-template-rows: minmax(360px, 1fr) auto;
+  }
+  /* one column: no room for the tree, and a folded inspector leaves the map alone */
+  .sidebar,
+  .cg-side-btn--rail,
+  .body.is-panel-folded .panel {
+    display: none;
   }
   .panel {
     border-left: 0;
