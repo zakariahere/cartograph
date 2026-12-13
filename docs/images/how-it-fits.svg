@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" width="1200" height="560" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">How Cartograph fits together</title>
+  <desc id="d">Claude Code, the live view and Claude in the room all talk to one Node process. Inside it a domain-free core carries the domain add-ons (Kafka, MongoDB, CQRS, agents), loaded by name from cartograph.json, and the reliability lens reads every domain through an adapter. Designs are saved to Git as text and reviewed in pull requests.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#1d232b"/>
+    </marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#2f6bff"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1200" height="560" rx="16" fill="#f5f7fa"/>
+
+  <!-- Column titles -->
+  <g font-size="13" font-weight="600" fill="#5b6574" letter-spacing="1">
+    <text x="40" y="40">WHERE PEOPLE WORK</text>
+    <text x="364" y="40">ONE NODE PROCESS</text>
+    <text x="930" y="40">DESIGNS STORED AS TEXT</text>
+  </g>
+
+  <!-- Process boundary -->
+  <rect x="340" y="56" width="540" height="464" rx="14" fill="none" stroke="#b9c2cf" stroke-width="1.5" stroke-dasharray="6 5"/>
+
+  <!-- Where people work -->
+  <g fill="#1d232b">
+    <rect x="40" y="72" width="240" height="96" rx="10" fill="#ffffff" stroke="#1d232b" stroke-width="1.5"/>
+    <text x="60" y="104" font-size="16" font-weight="700">Claude Code</text>
+    <text x="60" y="128" font-size="13" fill="#3c4552">compact reads, every write</text>
+    <text x="60" y="146" font-size="13" fill="#3c4552">an op under its name</text>
+
+    <rect x="40" y="200" width="240" height="96" rx="10" fill="#ffffff" stroke="#1d232b" stroke-width="1.5"/>
+    <text x="60" y="232" font-size="16" font-weight="700">Live view</text>
+    <text x="60" y="256" font-size="13" fill="#3c4552">the team's room: cursors,</text>
+    <text x="60" y="274" font-size="13" fill="#3c4552">laser, comments, hand edits</text>
+
+    <rect x="40" y="328" width="240" height="96" rx="10" fill="#ffffff" stroke="#1d232b" stroke-width="1.5"/>
+    <text x="60" y="360" font-size="16" font-weight="700">Claude in the room</text>
+    <text x="60" y="384" font-size="13" fill="#3c4552">a prompt bar in the page,</text>
+    <text x="60" y="402" font-size="13" fill="#3c4552">Claude or a local model</text>
+  </g>
+
+  <!-- Arrows into the process -->
+  <g stroke="#1d232b" stroke-width="1.5" fill="none">
+    <path d="M280 120 H360" marker-end="url(#a)"/>
+    <path d="M280 248 H312 V150 H360" marker-end="url(#a)"/>
+    <path d="M280 376 H326 V160 H360" marker-end="url(#a)"/>
+  </g>
+  <g font-size="12" fill="#5b6574">
+    <text x="288" y="112">MCP</text>
+    <text x="288" y="240">SSE</text>
+    <text x="288" y="368">tools</text>
+  </g>
+
+  <!-- Core -->
+  <rect x="364" y="80" width="492" height="96" rx="10" fill="#2f6bff"/>
+  <text x="388" y="114" font-size="18" font-weight="700" fill="#ffffff">Core: knows no domain</text>
+  <text x="388" y="140" font-size="13" fill="#e6edff">elements, edges, groups · ops with authors · schemas</text>
+  <text x="388" y="158" font-size="13" fill="#e6edff">and rules run on every write · MCP tools · the live view</text>
+
+  <!-- Domain add-ons -->
+  <text x="364" y="228" font-size="12" fill="#5b6574">Domain add-ons: npm packages, loaded by name from cartograph.json</text>
+  <g fill="#1d232b">
+    <rect x="364" y="244" width="111" height="100" rx="10" fill="#ffffff" stroke="#1d232b" stroke-width="1.5"/>
+    <text x="378" y="274" font-size="15" font-weight="700">Kafka</text>
+    <text x="378" y="298" font-size="12" fill="#3c4552">topics, groups,</text>
+    <text x="378" y="315" font-size="12" fill="#3c4552">ordering, DLQs</text>
+
+    <rect x="491" y="244" width="111" height="100" rx="10" fill="#ffffff" stroke="#1d232b" stroke-width="1.5"/>
+    <text x="505" y="274" font-size="15" font-weight="700">MongoDB</text>
+    <text x="505" y="298" font-size="12" fill="#3c4552">collections,</text>
+    <text x="505" y="315" font-size="12" fill="#3c4552">ESR indexes</text>
+
+    <rect x="618" y="244" width="111" height="100" rx="10" fill="#ffffff" stroke="#1d232b" stroke-width="1.5"/>
+    <text x="632" y="274" font-size="15" font-weight="700">CQRS</text>
+    <text x="632" y="298" font-size="12" fill="#3c4552">commands,</text>
+    <text x="632" y="315" font-size="12" fill="#3c4552">events, sagas</text>
+
+    <rect x="745" y="244" width="111" height="100" rx="10" fill="#ffffff" stroke="#1d232b" stroke-width="1.5"/>
+    <text x="759" y="274" font-size="15" font-weight="700">Agents</text>
+    <text x="759" y="298" font-size="12" fill="#3c4552">agents, MCP,</text>
+    <text x="759" y="315" font-size="12" fill="#3c4552">A2A, evals</text>
+  </g>
+  <g stroke="#1d232b" stroke-width="1.5" fill="none">
+    <path d="M419 210 V180" marker-end="url(#a)"/>
+    <path d="M546 210 V180" marker-end="url(#a)"/>
+    <path d="M673 210 V180" marker-end="url(#a)"/>
+    <path d="M800 210 V180" marker-end="url(#a)"/>
+  </g>
+
+  <!-- Reliability lens -->
+  <rect x="364" y="404" width="492" height="96" rx="10" fill="#e8eefc" stroke="#2f6bff" stroke-width="1.5"/>
+  <text x="388" y="436" font-size="16" font-weight="700" fill="#1d232b">Reliability lens: an add-on across all the others</text>
+  <text x="388" y="460" font-size="13" fill="#3c4552">reads every domain through its adapter, badges what protects</text>
+  <text x="388" y="478" font-size="13" fill="#3c4552">each route, grades each flow A to E (Well-Architected)</text>
+  <g stroke="#2f6bff" stroke-width="1.5" fill="none" stroke-dasharray="4 4">
+    <path d="M419 404 V348" marker-end="url(#b)"/>
+    <path d="M546 404 V348" marker-end="url(#b)"/>
+    <path d="M673 404 V348" marker-end="url(#b)"/>
+    <path d="M800 404 V348" marker-end="url(#b)"/>
+  </g>
+  <text x="808" y="382" font-size="12" fill="#2f6bff">adapters</text>
+
+  <!-- Git -->
+  <g fill="#1d232b">
+    <path d="M930 84 a110 14 0 0 1 220 0 v92 a110 14 0 0 1 -220 0 z" fill="#ffffff" stroke="#1d232b" stroke-width="1.5"/>
+    <path d="M930 84 a110 14 0 0 0 220 0" fill="none" stroke="#1d232b" stroke-width="1.5"/>
+    <text x="950" y="124" font-size="16" font-weight="700">Git repo</text>
+    <text x="950" y="148" font-size="13" fill="#3c4552">*.cg.jsonl, one line</text>
+    <text x="950" y="166" font-size="13" fill="#3c4552">per element, sorted</text>
+
+    <rect x="930" y="244" width="220" height="100" rx="10" fill="#ffffff" stroke="#1d232b" stroke-width="1.5"/>
+    <text x="950" y="276" font-size="16" font-weight="700">Reviewed in PRs</text>
+    <text x="950" y="300" font-size="13" fill="#3c4552">a one-property change</text>
+    <text x="950" y="318" font-size="13" fill="#3c4552">is a one-line diff</text>
+
+    <rect x="930" y="404" width="220" height="96" rx="10" fill="#ffffff" stroke="#1d232b" stroke-width="1.5"/>
+    <text x="950" y="436" font-size="16" font-weight="700">Comments</text>
+    <text x="950" y="460" font-size="13" fill="#3c4552">kept in Git next to</text>
+    <text x="950" y="478" font-size="13" fill="#3c4552">the model, never in it</text>
+  </g>
+  <g stroke="#1d232b" stroke-width="1.5" fill="none">
+    <path d="M856 128 H926" marker-end="url(#a)"/>
+    <path d="M1040 192 V240" marker-end="url(#a)"/>
+  </g>
+  <text x="872" y="120" font-size="12" fill="#5b6574">saves</text>
+</svg>

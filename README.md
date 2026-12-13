@@ -17,6 +17,22 @@ reasoning and router agents, MCP and A2A, memory, evaluation and tracing ([docs/
 
 <sub>The rebooking desk from [Your agent is a Kafka consumer](https://blog.zakaria.lu/your-agent-is-a-kafka-consumer). The triage agent is a router woken by a Kafka event, so the agents add-on asks the questions you would ask of any consumer: what happens on redelivery, and what if it runs past the session timeout.</sub>
 
+## How it fits together
+
+![One Node process: Claude Code, the live view and Claude in the room talk to a domain-free core; the Kafka, MongoDB, CQRS and agents add-ons plug into it, loaded by name from cartograph.json; the reliability lens reads every domain through an adapter; designs are saved to Git as text and reviewed in PRs](docs/images/how-it-fits.svg)
+
+- **One process, add-ons as packages.** Not one MCP server per add-on: each would be another
+  process to run and another tool list for Claude to wade through. The server loads the add-ons a
+  workspace names and imports none of them itself.
+- **Add-ons turned on per workspace.** Only the ones in `cartograph.json` expose kinds, rules and
+  tools, so Claude's context stays small and its tool choice stays sharp.
+- **Tools give ability, skills give judgment.** Each add-on comes with a Claude Code skill that
+  says when to reach for each kind, rule and tool.
+- **Reading is cheap.** Claude starts from an outline of ids and names, asks for one element in
+  full or a structural query when it needs detail, and reads a diff instead of the whole model.
+- **Designs are text in Git.** One canonical line per element, so a design change is reviewed in
+  the same PR as the code it describes.
+
 ## The live view
 
 <picture>
