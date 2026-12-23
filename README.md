@@ -5,13 +5,22 @@ elements, edges and groups, validated by add-on schemas, checked by add-on rules
 through recorded operations. Senior developers review the design in a PR. Claude reads and edits
 the same model through MCP tools. Pictures are renders of the model, never the source.
 
-A domain-free core carries five add-ons: Kafka, MongoDB, CQRS and agents as domains, and the reliability
+A domain-free core carries five add-ons in this repo: Kafka, MongoDB, CQRS and agents as domains, and the reliability
 lens, a cross-cutting add-on that reads every domain through its adapter and grades each flow
 against the Well-Architected reliability pillar ([docs/reliability-lens.md](docs/reliability-lens.md)).
 CQRS is the logical layer and meets Kafka topics and Mongo collections through bridge edges that
 the workspace's cartograph.json wires, so no add-on names another ([docs/cqrs-and-mongo.md](docs/cqrs-and-mongo.md)).
 The agents add-on designs AI agent systems with NeMo Agent Toolkit concepts: ReAct, ReWOO,
 reasoning and router agents, MCP and A2A, memory, evaluation and tracing ([docs/agent-design.md](docs/agent-design.md)).
+
+Two more add-ons live in [cartograph-addons](https://github.com/zakariahere/cartograph-addons). They draw
+agents in a framework's own words and write the code skeleton a design stands for:
+
+- [Google ADK](https://github.com/zakariahere/cartograph-addons/blob/main/docs/adk.md): apps, LLM agents,
+  workflow graphs, toolsets, sessions and state; `adk_python`.
+- [LangChain, LangGraph, Deep Agents and LangSmith](https://github.com/zakariahere/cartograph-addons/blob/main/docs/langchain.md):
+  agents, StateGraphs, subagents, backends, middleware, persistence, deployments and evaluators;
+  `langchain_python`.
 
 ![The rebooking desk in the live view: the triage agent is selected, and the agents add-on reports that it is a Kafka consumer that can run past its session timeout and repeat an irreversible voucher](docs/images/router-is-a-consumer.png)
 
