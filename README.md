@@ -67,6 +67,8 @@ findings update, and the Activity tab shows the op lines with who made them. Whe
   Rename and change values in the inspector. Every change is an op under your name, checked like
   Claude's, so the rules and the lens re-run as you go. A `git pull` or a hand edit of the `.cg.jsonl`
   shows up too, as `external`.
+- **Start a new model.** The + beside the model's name asks for a name and opens an empty model, saved as
+  a file of its own. With more than one, the name in the header switches between them.
 - **Overlays.** With the reliability lens on, every route carries badges for what protects it
   (timeout, retry and backoff, idempotency, lag alarm) and what is missing. The Reliability tab
   grades each flow, worst first; click one to light it up on the map.

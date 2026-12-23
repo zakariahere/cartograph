@@ -209,6 +209,28 @@ describe("comments", () => {
   });
 });
 
+describe("a new model from the page", () => {
+  it("is created empty, announced to everyone, and takes edits", async () => {
+    const { ws, ui } = await setup();
+    const zak = await Tab.join(ui, "Zak");
+    const mia = await Tab.join(ui, "Mia");
+    expect(await post(ui, "/api/models", { name: "order-flow" }, as(zak))).toEqual({ status: 201, body: { name: "order-flow", version: 0 } });
+    expect(await mia.next((e) => e.type === "change" && e.model === "order-flow")).toMatchObject({ version: 0, entries: [] });
+    expect(await ws.modelNames()).toEqual(["order-flow", "shop"]);
+    const r = await post(ui, "/api/models/order-flow/ops", { baseVersion: 0, ops: [{ op: "group", id: "g", name: "G" }] }, as(mia));
+    expect(r).toEqual({ status: 200, body: { ok: true, version: 1 } });
+  });
+
+  it("needs someone in the room, a free name, and one that is a plain file name", async () => {
+    const { ws, ui } = await setup();
+    expect((await post(ui, "/api/models", { name: "x" })).status).toBe(401);
+    const zak = await Tab.join(ui, "Zak");
+    expect(await post(ui, "/api/models", { name: "SHOP" }, as(zak))).toEqual({ status: 422, body: { error: 'there is already a model "shop"' } });
+    for (const name of ["", "../x", "a:b", "a.b", "x".repeat(61), 7]) expect((await post(ui, "/api/models", { name }, as(zak))).status).toBe(400);
+    expect(await ws.modelNames()).toEqual(["shop"]);
+  });
+});
+
 describe("edits from the page", () => {
   it("renames and prop values commit as ops under the editor's name, checked like any other", async () => {
     const { ws, ui } = await setup();

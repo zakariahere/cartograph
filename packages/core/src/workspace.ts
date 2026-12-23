@@ -63,6 +63,8 @@ export interface AssistantConfig {
 export const DEFAULT_CONFIG: WorkspaceConfig = { models: "docs/architecture", opLog: ".cartograph", addons: [] };
 export const CONFIG_FILE = "cartograph.json";
 export const SNAPSHOT_EXT = ".cg.jsonl";
+/** Windows reads these as devices whatever extension follows. */
+const DEVICE_NAME = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i;
 
 /** http(s) on this machine only: what a file from the repo may point the agent at. */
 export const isLoopbackUrl = (u: string): boolean => {
@@ -285,12 +287,14 @@ export class Workspace {
     return join(this.root, this.config.opLog, name + ".ops.jsonl");
   }
 
-  async modelNames(): Promise<string[]> {
+  private async namesOnDisk(): Promise<string[]> {
     const dir = join(this.root, this.config.models);
-    const onDisk = existsSync(dir)
-      ? (await readdir(dir)).filter((f) => f.endsWith(SNAPSHOT_EXT)).map((f) => f.slice(0, -SNAPSHOT_EXT.length))
-      : [];
-    return [...new Set([...onDisk, ...this.loaded.keys()])].sort();
+    if (!existsSync(dir)) return [];
+    return (await readdir(dir)).filter((f) => f.endsWith(SNAPSHOT_EXT)).map((f) => f.slice(0, -SNAPSHOT_EXT.length));
+  }
+
+  async modelNames(): Promise<string[]> {
+    return [...new Set([...(await this.namesOnDisk()), ...this.loaded.keys()])].sort();
   }
 
   /** Picks the model a tool means: the one named, or the only one there is. */
@@ -426,6 +430,32 @@ export class Workspace {
     this.loaded.set(name, { model, log: [...cur.log, ...envelopes] });
     this.emit({ model: name, version: model.version, envelopes });
     return { ok: true, model, envelopes };
+  }
+
+  /**
+   * Starts an empty model. No op describes it, since nothing is in it yet; its file is written at once,
+   * so it is still there after a restart and goes into Git like any other. A name that is taken is
+   * refused in any case: "Shop" and "shop" are one file on Windows and macOS.
+   */
+  create(name: string): Promise<Model> {
+    const run = this.queue.then(() => this.createNow(name));
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async createNow(name: string): Promise<Model> {
+    if (!isValidId(name)) throw new OpError(`invalid model name "${name}"`);
+    if (DEVICE_NAME.test(name)) throw new OpError(`"${name}" is a device on Windows, so Git cannot keep a file of that name there`);
+    const same = (n: string) => n.toLowerCase() === name.toLowerCase();
+    // a read of a name that does not exist leaves an empty model in memory: that takes nothing
+    for (const [n, { model }] of this.loaded) if (same(n) && model.version === 0 && !existsSync(this.snapshotPath(n))) this.loaded.delete(n);
+    const taken = (await this.modelNames()).find(same);
+    if (taken) throw new OpError(`there is already a model "${taken}"`);
+    await this.writeSnapshot(emptyModel(name));
+    // a log left behind by a model whose file was deleted is reconciled here, as on any load
+    const { model } = await this.load(name);
+    this.emit({ model: name, version: model.version, envelopes: [] });
+    return model;
   }
 
   private async writeSnapshot(m: Model): Promise<void> {

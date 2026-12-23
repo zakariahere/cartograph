@@ -84,6 +84,9 @@ name, carrying the version you looked at. The registry checks each one exactly a
 and a conflict (409) reloads the model and says so. What it never offers is a free shape: drawing
 boxes and arrows is how a design turns into a Mural board that no rule can read.
 
+- **New model.** The + in the header creates an empty one (`POST /api/models`) and everyone's list gets it.
+  Its file is written at once but no op is, since nothing is in it yet. A name that differs from an
+  existing one only in capitals is refused: on Windows and macOS the two would be one file.
 - **Palette.** Each add-on lists what can be added, with starter props it vouches for
   (`AddOn.palette`): a Kafka topic starts with three replicas and two in sync, a tool comes as read,
   write or irreversible. The registry checks every entry against its kind's schema at start, so the

@@ -129,6 +129,23 @@ describe("live web view", () => {
     expect((await ws.model("shop")).elements.get("analytics")!.name).toBe("Analytics team");
   });
 
+  it("follows the files of a workspace that had no models folder when the view started", async () => {
+    const root = tmpRoot();
+    writeFileSync(join(root, "cartograph.json"), JSON.stringify({ addons: ["kafka"] }));
+    const hub = new Hub();
+    const ws = await Workspace.open(root, [kafka], hub);
+    const ui = await startLiveUi({ workspace: ws, hub, assets: join(root, "app"), port: 0 });
+    open.push(ui);
+    await ws.create("orders");
+    const file = join(root, "docs/architecture/orders.cg.jsonl");
+    const got = events(ui, 1);
+    await connected(hub);
+    writeFileSync(file, readFileSync(file, "utf8") + '{"t":"group","id":"g","name":"G"}\n');
+    const e = (await got).at(-1)!;
+    if (e.type !== "change") throw new Error(`got ${e.type}`);
+    expect(e.entries[0]).toMatchObject({ author: "external", touched: ["g"] });
+  });
+
   it("reports a snapshot that no longer parses, and keeps the model", async () => {
     const { root, ws, hub, ui } = await setup();
     await ws.load("shop");

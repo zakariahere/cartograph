@@ -130,7 +130,7 @@ const clamp = (x: number, y: number, w: number, h: number, box?: DOMRect) => {
 };
 
 /** Asks for a name where something was dropped. The id comes from it, so it is asked before anything is written. */
-export const NamePrompt = ({ x, y, title, placeholder, stage, onDone, onCancel }: { x: number; y: number; title: string; placeholder: string; stage?: DOMRect; onDone: (name: string) => Promise<string | undefined>; onCancel: () => void }) => {
+export const NamePrompt = ({ x, y, title, placeholder, stage, hint, onDone, onCancel }: { x: number; y: number; title: string; placeholder: string; stage?: DOMRect; hint?: (name: string) => string; onDone: (name: string) => Promise<string | undefined>; onCancel: () => void }) => {
   const [v, setV] = useState("");
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -162,7 +162,8 @@ export const NamePrompt = ({ x, y, title, placeholder, stage, onDone, onCancel }
         ref={input}
         className="bk-field__control"
         value={v}
-        disabled={busy}
+        // not disabled: that drops the focus, and what is typed after a refusal would reach the page's shortcuts
+        readOnly={busy}
         placeholder={placeholder}
         onChange={(e) => (setV(e.target.value), setErr(undefined))}
         onKeyDown={(e) => {
@@ -172,7 +173,7 @@ export const NamePrompt = ({ x, y, title, placeholder, stage, onDone, onCancel }
         onBlur={() => !v.trim() && onCancel()}
         maxLength={120}
       />
-      {err ? <span className="cg-pop__err">{err}</span> : <span className="cg-pop__hint">Enter to add, Esc to cancel</span>}
+      {err ? <span className="cg-pop__err">{err}</span> : <span className="cg-pop__hint">{hint?.(v.trim()) ?? "Enter to add, Esc to cancel"}</span>}
     </form>
   );
 };

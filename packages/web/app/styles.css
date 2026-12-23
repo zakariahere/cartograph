@@ -48,7 +48,7 @@ code {
   width: 44px;
   height: 22px;
 }
-.cg-crumbs {
+.masthead__id .cg-crumbs {
   display: flex;
   align-items: baseline;
   gap: 10px;
@@ -60,6 +60,24 @@ code {
   border: 0;
   padding: 0;
   cursor: pointer;
+}
+.cg-masthead .masthead__brand {
+  position: relative;
+}
+.cg-new-model {
+  display: inline-grid;
+  place-items: center;
+  align-self: center;
+  width: 26px;
+  height: 26px;
+  margin-block: -4px;
+  color: var(--text-secondary);
+  border-radius: var(--bk-radius-pill);
+}
+.cg-new-model:hover,
+.cg-new-model[aria-expanded="true"] {
+  color: var(--text);
+  background: var(--surface-subtle);
 }
 .cg-model-pick option {
   color: var(--graphite);
@@ -721,6 +739,9 @@ code {
   margin-bottom: 12px;
   font: 500 var(--bk-display-title) / 1.15 var(--display);
   letter-spacing: -0.04em;
+}
+.cg-island .btn {
+  margin-top: 20px;
 }
 .cg-island p {
   line-height: 1.65;

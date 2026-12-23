@@ -9,7 +9,7 @@ import type { EdgeView, ElementView, ModelView, PageOp, PaletteItem, Scalar } fr
 type Props = Readonly<Record<string, Scalar>>;
 
 /** "Order Service" -> "order-service". Ids stay in Git diffs forever, so they come from the name, not a counter. */
-export const slug = (name: string): string =>
+export const slug = (name: string, fallback = "element"): string =>
   name
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
@@ -17,7 +17,7 @@ export const slug = (name: string): string =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 60)
-    .replace(/-+$/, "") || "element";
+    .replace(/-+$/, "") || fallback;
 
 const taken = (m: ModelView): Set<string> => new Set([...m.elements.map((e) => e.id), ...m.edges.map((e) => e.id), ...m.groups.map((g) => g.id)]);
 

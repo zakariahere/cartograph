@@ -6,7 +6,7 @@ import { api, useLive } from "./api.ts";
 import { Canvas, type CanvasEditing, type Mark, type Selection } from "./canvas.tsx";
 import { ClaudeDock, agentName, claudeJustWrote, claudeStore, loadClaude, useClaude } from "./claude.tsx";
 import { Facepile, LaserIcon, NameDialog, isDetached } from "./collab.tsx";
-import { type Candidate, History, addElement, addGroup, anyOf, candidates, groupBusy, inverse, linkOps, missingPartners, moveOps, removeOps } from "./editing.ts";
+import { type Candidate, History, addElement, addGroup, anyOf, candidates, groupBusy, inverse, linkOps, missingPartners, moveOps, removeOps, slug } from "./editing.ts";
 import { type Direction, type Layout, layoutFor, withoutLayers } from "./layout.ts";
 import { ConnectMenu, DRAG_TYPE, NamePrompt, Palette, type Picked, decodePick } from "./palette.tsx";
 import { SignalPaths, ZBMonogram } from "./brand/identity.tsx";
@@ -91,6 +91,8 @@ export const App = () => {
   const [, setHistTick] = useState(0);
   const [pop, setPop] = useState<Pop>();
   const [notice, setNotice] = useState<string>();
+  /** Asking for the name of a new model. */
+  const [naming, setNaming] = useState(false);
   const modelRef = useRef(model);
   modelRef.current = model;
   /** Shown once the layout has it: something just added, to bring into view. */
@@ -398,6 +400,7 @@ export const App = () => {
         setFollowing(undefined);
         setLaser(false);
         setPop(undefined);
+        setNaming(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -692,6 +695,25 @@ export const App = () => {
     room.patch({ name: id.name, color: id.color });
   };
 
+  const openModel = (n: string) => {
+    setName(n);
+    setScope(undefined);
+    setSelection(null);
+    // following someone means being where they are, and they are in the other model
+    setFollowing(undefined);
+  };
+
+  const createModel = async (typed: string): Promise<string | undefined> => {
+    const id = slug(typed, "");
+    if (!id) return "a letter from a to z or a digit, please: the file name is made from it";
+    const e = err(await room.create(id));
+    if (e) return e;
+    setWs((w) => (w && !w.models.includes(id) ? { ...w, models: [...w.models, id].sort() } : w));
+    openModel(id);
+    setNaming(false);
+    return undefined;
+  };
+
   const goTo = (el: ElementView) => {
     select({ type: "element", id: el.id });
     setQuery("");
@@ -714,10 +736,10 @@ export const App = () => {
   return (
     <div className="app">
       <header className="masthead cg-masthead">
-        <a className="masthead__brand" href="/" aria-label="Cartograph home">
-          <span className="masthead__mark">
+        <div className="masthead__brand">
+          <a className="masthead__mark" href="/" aria-label="Cartograph home">
             <ZBMonogram size={44} />
-          </span>
+          </a>
           <span className="masthead__id">
             Cartograph
             <b className="cg-crumbs">
@@ -726,8 +748,7 @@ export const App = () => {
                   className="cg-model-pick"
                   value={name}
                   aria-label="Model"
-                  onClick={(e) => e.preventDefault()}
-                  onChange={(e) => (setName(e.target.value), setScope(undefined), setSelection(null))}
+                  onChange={(e) => openModel(e.target.value)}
                 >
                   {ws.models.map((m) => (
                     <option key={m}>{m}</option>
@@ -737,9 +758,25 @@ export const App = () => {
                 <span>{name ?? (ws ? "No model yet" : "…")}</span>
               )}
               {model && <span className="cg-ver">v{model.version}</span>}
+              {ws && (
+                <button className="cg-new-model" aria-label="New model" aria-expanded={naming} title="New model" onClick={() => setNaming(true)}>
+                  <PlusIcon />
+                </button>
+              )}
             </b>
           </span>
-        </a>
+          {naming && (
+            <NamePrompt
+              x={0}
+              y={52}
+              title="New model"
+              placeholder="Order flow"
+              hint={(v) => (slug(v, "") ? `Enter to create ${slug(v, "")}` : "Enter to create, Esc to cancel")}
+              onDone={createModel}
+              onCancel={() => setNaming(false)}
+            />
+          )}
+        </div>
         <div className="cg-search">
           <input
             ref={searchRef}
@@ -910,8 +947,11 @@ export const App = () => {
               <div className="cg-island__text">
                 <h2>No model in this workspace</h2>
                 <p>
-                  Ask {agentName(claude)} to create one. It will be saved in <code className="bk-code">{ws.root}</code>.
+                  Ask {agentName(claude)} to create one, or start with an empty one. It will be saved in <code className="bk-code">{ws.root}</code>.
                 </p>
+                <button className="btn btn--primary btn--sm" onClick={() => setNaming(true)}>
+                  New model
+                </button>
               </div>
             </div>
           )}
@@ -1036,6 +1076,12 @@ export const App = () => {
     </div>
   );
 };
+
+const PlusIcon = () => (
+  <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+    <path d="M10 4v12M4 10h12" />
+  </svg>
+);
 
 const SunIcon = () => (
   <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">

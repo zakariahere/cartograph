@@ -55,6 +55,8 @@ export const startLiveUi = async (opts: LiveUiOptions): Promise<LiveUi> => {
   const stopComments = ws.comments.onChange((c) => hub.send({ type: "comments", model: c.model }));
 
   const unsubscribe = ws.onChange((change) => {
+    // the first write makes the models folder, so from here on there is something to watch
+    watchModels();
     void ws
       .log(change.model)
       .then((log) => {
@@ -66,7 +68,8 @@ export const startLiveUi = async (opts: LiveUiOptions): Promise<LiveUi> => {
 
   let watcher: FSWatcher | undefined;
   const timers = new Map<string, NodeJS.Timeout>();
-  if (opts.watchFiles !== false) {
+  const watchModels = () => {
+    if (watcher || opts.watchFiles === false) return;
     try {
       watcher = watch(ws.modelsDir, (_event, file) => {
         if (file?.endsWith(COMMENTS_EXT)) {
@@ -101,7 +104,8 @@ export const startLiveUi = async (opts: LiveUiOptions): Promise<LiveUi> => {
     } catch {
       // no models folder yet: nothing to watch until the first write, and that goes through us
     }
-  }
+  };
+  watchModels();
 
   return {
     ...web,
