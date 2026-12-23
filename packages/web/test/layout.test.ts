@@ -57,6 +57,15 @@ describe("layout", () => {
     expect(l.groups.some((g) => g.id === "iot")).toBe(false);
   });
 
+  it("places the badges of an edge whose kind has no label", async () => {
+    const m = await shop();
+    const kind = "kafka.produces";
+    const quiet = { ...m, edgeKinds: { ...m.edgeKinds, [kind]: { ...m.edgeKinds[kind]!, label: "" } } };
+    const placed = (await layout(quiet, undefined, "RIGHT")).edges.filter((e) => e.edge.kind === kind);
+    expect(placed.length).toBeGreaterThan(1);
+    expect(new Set(placed.map((e) => `${e.labelAt!.x},${e.labelAt!.y}`)).size).toBe(placed.length);
+  });
+
   it("carries overlay badges onto the routes and reserves room for them", async () => {
     const plain = await layout(await shop(), undefined, "RIGHT");
     const lens = await layout(await shop(["kafka", "reliability"]), undefined, "RIGHT");

@@ -160,7 +160,8 @@ export const layout = async (m: ModelView, scope: string | undefined, direction:
       const bs = badgesOf(m, e.id);
       const width = Math.max(labelWidth(label(e)), badgesWidth(bs));
       const height = LABEL_H + (bs.length ? BADGE_ROW_H : 0);
-      return { id: e.id, sources: [s], targets: [t], labels: [{ id: `${e.id}:l`, text: label(e), width, height }] };
+      // ELK never places a label without text, and a kind may show badges only. The text is not drawn from here.
+      return { id: e.id, sources: [s], targets: [t], labels: [{ id: `${e.id}:l`, text: label(e) || e.kind, width, height }] };
     }),
   };
 
