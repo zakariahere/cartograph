@@ -195,6 +195,8 @@ const PageOps = z
       .max(200),
   })
   .strict();
+/** Narrower than the core's rule: the name becomes a file name, so nothing Windows reads as more than one. */
+const NewModel = z.object({ name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$/, "letters, digits, dashes and underscores") }).strict();
 const NewComment = z.object({ text: z.string().min(1).max(MAX_COMMENT), on: z.string().min(1).max(200).optional() }).strict();
 const ReplyBody = z.object({ text: z.string().min(1).max(MAX_COMMENT) }).strict();
 const ResolveBody = z.object({ resolved: z.boolean() }).strict();
@@ -346,6 +348,11 @@ export const startWebServer = async (opts: WebOptions): Promise<WebServer> => {
       hub.laser(peer, b.model, b.points);
       res.writeHead(204).end();
       return;
+    }
+    if (parts[0] === "models" && parts.length === 1) {
+      who(req);
+      const m = await ws.create(parse(NewModel, await readJson(req)).name);
+      return json(res, 201, { name: m.name, version: m.version });
     }
     if (parts[0] === "models" && parts.length >= 3) {
       const name = parts[1]!;

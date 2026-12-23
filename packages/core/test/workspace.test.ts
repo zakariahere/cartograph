@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -161,6 +161,47 @@ describe("workspace", () => {
     const m = await again.model("m");
     expect(m.version).toBe(4);
     expect(serializeModel(m)).toBe(serializeModel(await ws.model("m")));
+  });
+
+  it("creates an empty model as a file, without an op, and tells who listens", async () => {
+    const root = tmpRoot();
+    const ws = await open(root);
+    const heard: unknown[] = [];
+    ws.onChange((c) => heard.push(c));
+    expect(await ws.create("m")).toMatchObject({ name: "m", version: 0 });
+    expect(heard).toEqual([{ model: "m", version: 0, envelopes: [] }]);
+    expect(readFileSync(join(root, "docs/architecture/m.cg.jsonl"), "utf8")).toBe(serializeModel(emptyModel("m")));
+    expect(await (await open(root)).modelNames()).toEqual(["m"]);
+    expect((await ws.commit("m", seed, "t", 0)).ok).toBe(true);
+  });
+
+  it("never creates over a model, in any case, nor outside the models folder", async () => {
+    const root = tmpRoot();
+    const ws = await open(root);
+    await ws.commit("shop", seed, "t");
+    const file = join(root, "docs/architecture/shop.cg.jsonl");
+    const before = readFileSync(file, "utf8");
+    for (const name of ["shop", "Shop"]) await expect(ws.create(name)).rejects.toThrow('there is already a model "shop"');
+    for (const name of ["", "../x", "a/b", ".x"]) await expect(ws.create(name)).rejects.toThrow("invalid model name");
+    for (const name of ["con", "AUX", "com1", "nul.x"]) await expect(ws.create(name)).rejects.toThrow("is a device on Windows");
+    // reading a model that does not exist takes no name
+    await ws.model("Ghost");
+    await ws.create("ghost");
+    expect(await ws.modelNames()).toEqual(["ghost", "shop"]);
+    const both = await Promise.allSettled([ws.create("two"), ws.create("TWO")]);
+    expect(both.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect(await ws.modelNames()).toEqual(["ghost", "shop", "two"]);
+  });
+
+  it("a log left by a deleted model is reconciled when its name is used again", async () => {
+    const root = tmpRoot();
+    await (await open(root)).commit("m", seed, "t");
+    rmSync(join(root, "docs/architecture/m.cg.jsonl"));
+    const ws = await open(root);
+    const m = await ws.create("m");
+    expect(m.elements.size).toBe(0);
+    expect(serializeModel(replay("m", await ws.log("m")))).toBe(readFileSync(join(root, "docs/architecture/m.cg.jsonl"), "utf8"));
   });
 
   it("imports a hand-written snapshot as ops, leaving the file untouched", async () => {

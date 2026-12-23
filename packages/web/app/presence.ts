@@ -187,6 +187,7 @@ class RoomClient {
   }
 
   private m = (model: string) => `/api/models/${encodeURIComponent(model)}`;
+  create = (name: string) => this.post<{ name: string; version: number }>("/api/models", { name });
   comment = (model: string, text: string, on?: string) => this.post<ThreadView>(`${this.m(model)}/comments`, on ? { text, on } : { text });
   reply = (model: string, thread: string, text: string) => this.post<ThreadView>(`${this.m(model)}/comments/${encodeURIComponent(thread)}`, { text });
   resolve = (model: string, thread: string, resolved: boolean) => this.post<ThreadView>(`${this.m(model)}/comments/${encodeURIComponent(thread)}/resolve`, { resolved });
