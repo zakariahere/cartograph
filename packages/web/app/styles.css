@@ -482,7 +482,7 @@ code {
 }
 .box.shape-ellipse {
   padding-inline: 28px;
-  border-radius: var(--bk-radius-pill);
+  border-radius: 42px;
 }
 .box.shape-diamond {
   padding-inline: 28px;
@@ -1136,10 +1136,15 @@ code {
 .cg-ob.tone-info {
   color: var(--text-muted);
 }
+/* layout.ts grows the box by one row at a time to fit these */
 .box__badges {
-  position: absolute;
-  left: 12px;
-  bottom: -9px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.box__badges .cg-ob {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
 }
 /* labels live outside the edge's own element, so they step back on their own */
 .edge-label-stack.dim {

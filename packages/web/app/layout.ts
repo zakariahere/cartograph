@@ -9,13 +9,30 @@ import type { BadgeView, EdgeView, ElementView, ModelView } from "../src/protoco
  */
 
 export const NODE_W = 224;
+/** A box without badges. Each row of badges adds BOX_BADGE_ROW_H. */
 export const NODE_H = 84;
+const BOX_BADGE_ROW_H = 22;
 const GROUP_PAD = "[top=44,left=20,bottom=20,right=20]";
 const LABEL_H = 18;
 const BADGE_ROW_H = 20;
 const labelWidth = (s: string) => Math.ceil(s.length * 6.6) + 14;
-const badgeWidth = (b: BadgeView) => Math.ceil(b.text.length * 6.2) + 14;
+const badgeWidth = (b: BadgeView) => Math.ceil(b.text.length * 6.4) + 14;
 const badgesWidth = (bs: readonly BadgeView[]) => bs.reduce((w, b) => w + badgeWidth(b) + 4, 0);
+
+/** Tall enough for its badges, wrapped as styles.css wraps them; one wider than the box is cut there. */
+export const boxHeight = (badges: readonly BadgeView[], shape = "rectangle"): number => {
+  const room = NODE_W - 2 * (shape === "rectangle" ? 17 : 29);
+  let rows = 0;
+  let used = Infinity;
+  for (const b of badges) {
+    const w = Math.min(room, badgeWidth(b));
+    if (used + 4 + w > room) {
+      rows++;
+      used = w;
+    } else used += 4 + w;
+  }
+  return NODE_H + rows * BOX_BADGE_ROW_H;
+};
 
 /** Every overlay's badges for one id, in add-on order. */
 export const badgesOf = (m: ModelView, id: string): BadgeView[] => m.overlays.flatMap((o) => o.badges[id] ?? []);
@@ -41,6 +58,7 @@ export interface PlacedElement {
   /** Relative to the parent group when there is one, as React Flow wants it. */
   readonly x: number;
   readonly y: number;
+  readonly h: number;
   readonly parent?: string;
   readonly ghost: boolean;
 }
@@ -126,7 +144,7 @@ export const layout = async (m: ModelView, scope: string | undefined, direction:
     ],
   });
   function leaf(e: ElementView): ElkNode {
-    return { id: e.id, width: NODE_W, height: NODE_H };
+    return { id: e.id, width: NODE_W, height: boxHeight(badgesOf(m, e.id), m.kinds[e.kind]?.shape) };
   }
 
   const edges = m.edges.filter((e) => ids.has(e.from) && ids.has(e.to) && !(ghosts.has(e.from) && ghosts.has(e.to)));
@@ -187,7 +205,7 @@ export const layout = async (m: ModelView, scope: string | undefined, direction:
         });
         walk(c, id, depth + 1);
       } else {
-        elements.push({ el: byId.get(c.id)!, x: c.x ?? 0, y: c.y ?? 0, ...(parent ? { parent } : {}), ghost: ghosts.has(c.id) });
+        elements.push({ el: byId.get(c.id)!, x: c.x ?? 0, y: c.y ?? 0, h: c.height ?? NODE_H, ...(parent ? { parent } : {}), ghost: ghosts.has(c.id) });
       }
     }
   };

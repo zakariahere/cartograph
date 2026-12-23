@@ -5,7 +5,7 @@ import { kafka, kafkaReliability } from "@cartograph/addon-kafka";
 import { reliability } from "@cartograph/addon-reliability";
 import { describe, expect, it } from "vitest";
 import { tmpRoot } from "../../core/test/fixtures.ts";
-import { NODE_H, NODE_W, type Layout, layout, layoutFor, visibleSet, withoutLayers } from "../app/layout.ts";
+import { NODE_H, NODE_W, type Layout, boxHeight, layout, layoutFor, visibleSet, withoutLayers } from "../app/layout.ts";
 import { toModelView } from "../src/viewmodel.ts";
 
 const shop = async (addons: string[] = ["kafka"]) => {
@@ -26,7 +26,7 @@ const absolute = (l: Layout) => {
   }
   return l.elements.map((e) => {
     const p = e.parent ? g.get(e.parent)! : { x: 0, y: 0 };
-    return { id: e.el.id, x: e.x + p.x, y: e.y + p.y };
+    return { id: e.el.id, x: e.x + p.x, y: e.y + p.y, h: e.h };
   });
 };
 
@@ -38,7 +38,7 @@ describe("layout", () => {
     const boxes = absolute(l);
     for (const a of boxes)
       for (const b of boxes)
-        if (a.id < b.id) expect(Math.abs(a.x - b.x) >= NODE_W || Math.abs(a.y - b.y) >= NODE_H, `${a.id} overlaps ${b.id}`).toBe(true);
+        if (a.id < b.id) expect(Math.abs(a.x - b.x) >= NODE_W || a.y + a.h <= b.y || b.y + b.h <= a.y, `${a.id} overlaps ${b.id}`).toBe(true);
     expect(l.edges).toHaveLength(m.edges.length);
     for (const e of l.edges) expect(e.points.length).toBeGreaterThanOrEqual(2);
     // data flow: a consumer group sits after the topic it reads
@@ -55,6 +55,24 @@ describe("layout", () => {
     expect(l.groups.find((g) => g.id === "orders-domain")?.ghost).toBe(true);
     expect(l.groups.find((g) => g.id === "payments-domain")?.ghost).toBe(false);
     expect(l.groups.some((g) => g.id === "iot")).toBe(false);
+  });
+
+  it("grows a box to hold its badges, one row at a time", async () => {
+    const b = (text: string) => ({ text, tone: "info" as const });
+    expect(boxHeight([])).toBe(NODE_H);
+    const one = boxHeight([b("asks first")]);
+    expect(one).toBeGreaterThan(NODE_H);
+    expect(boxHeight([b("asks first"), b("fork")])).toBe(one);
+    // wider than the box: cut on its own row, never a taller box
+    expect(boxHeight([b("x".repeat(200))])).toBe(one);
+    expect(boxHeight([b("x".repeat(200)), b("fork")])).toBeGreaterThan(one);
+
+    const m = await shop(["kafka", "reliability"]);
+    const badge = b("a badge that takes a whole row");
+    const overlays = [{ ...m.overlays[0]!, badges: { orders: [badge, badge] } }];
+    const placed = (await layout({ ...m, overlays }, undefined, "RIGHT")).elements;
+    expect(placed.find((e) => e.el.id === "orders")!.h).toBe(boxHeight([badge, badge]));
+    expect(placed.find((e) => e.el.id === "billing")!.h).toBe(NODE_H);
   });
 
   it("places the badges of an edge whose kind has no label", async () => {

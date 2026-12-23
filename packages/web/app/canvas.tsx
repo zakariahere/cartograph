@@ -19,7 +19,7 @@ import type React from "react";
 import { type CSSProperties, memo, useEffect, useMemo, useRef, useState } from "react";
 import type { BadgeView, ElementView, FindingView, KindInfo, ModelView, PeerState, Severity } from "../src/protocol.ts";
 import { CommentIcon, CursorLayer, LaserLayer } from "./collab.tsx";
-import { type Layout, NODE_H, NODE_W, type Point, badgesOf } from "./layout.ts";
+import { type Layout, NODE_W, type Point, badgesOf } from "./layout.ts";
 import { DRAG_TYPE, type Picked, decodePick } from "./palette.tsx";
 import type { Sketch } from "./sketch.ts";
 
@@ -72,7 +72,7 @@ export const Badges = ({ badges, className = "" }: { badges: readonly BadgeView[
   badges.length === 0 ? null : (
     <span className={`cg-badges ${className}`}>
       {badges.map((b, i) => (
-        <span key={i} className={`cg-ob tone-${b.tone}`} title={b.title ?? b.text}>
+        <span key={i} className={`cg-ob tone-${b.tone}`} title={b.title ? `${b.text}\n${b.title}` : b.text}>
           {b.text}
         </span>
       ))}
@@ -123,7 +123,7 @@ const ElementBox = memo(({ data }: NodeProps<ElementNode>) => {
     <div className={`box shape-${kind?.shape ?? "rectangle"}${sev ? ` has-${sev}` : ""}${marks.length ? " is-marked" : ""}`} style={style}>
       <div className="box__kind">{sentence(kind?.label ?? el.kind)}</div>
       <div className="box__name">{el.name}</div>
-      <div className="box__props">{summary(el) || el.id}</div>
+      <div className="box__props" title={summary(el)}>{summary(el) || el.id}</div>
       {sev && (
         <span className={`box__flag sev-${sev}`} title={tally}>
           <span className="bk-badge__dot" />
@@ -357,7 +357,7 @@ export const Canvas = ({
         position: { x: p.x, y: p.y },
         ...(p.parent ? { parentId: `g:${p.parent}` } : {}),
         width: NODE_W,
-        height: NODE_H,
+        height: p.h,
         data: {
           el: liveEls.get(p.el.id) ?? p.el,
           ...(model.kinds[p.el.kind] ? { kind: model.kinds[p.el.kind]! } : {}),
@@ -416,7 +416,7 @@ export const Canvas = ({
     }
     for (const e of layout.elements) {
       const p = e.parent ? abs.get(e.parent) : undefined;
-      abs.set(e.el.id, { x: e.x + (p?.x ?? 0), y: e.y + (p?.y ?? 0), w: NODE_W, h: NODE_H });
+      abs.set(e.el.id, { x: e.x + (p?.x ?? 0), y: e.y + (p?.y ?? 0), w: NODE_W, h: e.h });
     }
     for (const e of layout.edges) {
       if (!e.points.length) continue;
