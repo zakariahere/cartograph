@@ -11,7 +11,7 @@
     "@cartograph/core": "*",
     "@cartograph/mcp": "*",
     "@cartograph/render-excalidraw": "*",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@cartograph/web": "*",
     "@cartograph/claude": "*",
     "@cartograph/provider-openai": "*"
